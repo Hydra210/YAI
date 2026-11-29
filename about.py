@@ -12,12 +12,18 @@ so if a feature isn't listed he'll say he doesn't know about it rather than gues
 
 from __future__ import annotations
 
-VERSION = "1.19.11"
-VERSION_DATE = "2026-11-13"
-VERSION_NOTE = "file tools, media processing and improved reliability"
+VERSION = "1.21"
+VERSION_DATE = "2026-11-29"
+VERSION_NOTE = "faster everyday conversations and improved AI reliability"
 
 # newest first. "date" may be empty if you don't know it.
 CHANGELOG = [
+    {"version": "1.21", "date": "2026-11-29", "title": "faster conversations and improved reliability",
+     "changes": [
+         "ordinary conversation and simple questions now take a faster path, while requests that need tools keep their full capabilities.",
+         "AI request pacing now adapts to request size to reduce shared rate-limit pressure.",
+         "major reliability improvements for oversized AI requests and image-based requests."
+     ]},
     {"version": "1.19.11", "date": "2026-11-13", "title": "file tools, media processing and improved reliability",
      "changes": [
          "new media tool: create downloadable text files in formats like TXT, Markdown, JSON, CSV, HTML, CSS and Python.",
