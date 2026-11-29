@@ -61,7 +61,7 @@ def _state(key: str) -> dict:
             "requests": deque(), "token_limit": None, "tokens_remaining": None,
             "tokens_updated": 0.0, "tokens_reset_s": None,
             "request_limit": None, "requests_remaining": None,
-            "requests_reset_s": None, "last_model": None,
+            "requests_reset_s": None, "requests_updated": 0.0, "last_model": None,
             "last_usage": None, "last_seen": 0.0, "next_token_at": 0.0,
         }
     return _STATES[ident]
@@ -184,14 +184,16 @@ def record_response(key: str, model: str, headers, usage, key_label: str, status
     if token_limit is not None:
         state["token_limit"] = token_limit
     if token_remaining is not None:
-        state["tokens_remaining"] = token_remaining
+        current = state["tokens_remaining"]
+        state["tokens_remaining"] = token_remaining if current is None else min(current, token_remaining)
         state["tokens_updated"] = now
     if token_reset is not None:
         state["tokens_reset_s"] = token_reset
     if request_limit is not None:
         state["request_limit"] = request_limit  # Groq header is requests/day, not RPM.
     if request_remaining is not None:
-        state["requests_remaining"] = request_remaining
+        current_requests = state["requests_remaining"]
+        state["requests_remaining"] = request_remaining if current_requests is None else min(current_requests, request_remaining)
     if request_reset is not None:
         state["requests_reset_s"] = request_reset
         state["requests_updated"] = now
