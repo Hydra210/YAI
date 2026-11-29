@@ -1214,21 +1214,9 @@ async def _pace_groq_request(messages, tools=None, max_tokens=0) -> float:
             f"({estimate} estimated tokens; safe request budget {_GROQ_BUCKET_CAPACITY})"
         )
 
-    rate_per_second = (GROQ_TPM_LIMIT * GROQ_TPM_UTILIZATION) / 60.0
-    async with _groq_pacing_lock:
-        now = time.monotonic()
-        scheduled_at = max(now, _groq_next_request_at)
-        waited = scheduled_at - now
-        # Reserve this request's token cost before releasing the lock so concurrent
-        # messages cannot all pass the limiter at once.
-        _groq_next_request_at = scheduled_at + (estimate / rate_per_second)
-    if waited > 0:
-        log.info(
-            "adaptive Groq pacing: %.1fs before request (%d estimated tokens; %.0f%% of safe TPM budget)",
-            waited, estimate, estimate / _GROQ_BUCKET_CAPACITY * 100,
-        )
-        await asyncio.sleep(waited)
-    return waited
+    # Actual per-key pacing now happens in groq_monitor.before_request().
+    # Keep this stage as a size guard so oversized prompts are trimmed early.
+    return 0.0
 
 
 async def llm_message(messages, *, temperature=1.0, max_tokens=1024, tools=None, tool_choice="auto", model=None, request_delay=0.0):
