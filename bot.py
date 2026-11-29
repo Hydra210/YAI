@@ -1109,6 +1109,31 @@ channel_waiting: dict[int, int] = {}
 STATS = {"started": time.time(), "last_reply": 0.0, "replies": 0, "errors": 0, "timeouts": 0}
 
 
+def _trim_messages_for_groq(messages, max_chars=15000):
+    """Keep the system prompt and newest context while shrinking oversized TPM requests."""
+    items = [dict(message) for message in messages]
+    def size(message):
+        content = message.get("content", "")
+        if isinstance(content, str):
+            return len(content)
+        try:
+            return len(json.dumps(content, ensure_ascii=False, default=str))
+        except Exception:
+            return len(str(content))
+    total = sum(size(message) for message in items)
+    while total > max_chars and len(items) > 3:
+        total -= size(items.pop(1))
+    if total > max_chars and items:
+        if items[0].get("role") == "system" and size(items[0]) > 9000:
+            content = items[0].get("content", "")
+            if isinstance(content, str):
+                items[0]["content"] = content[:7000] + "\\n[older prompt detail trimmed to fit Groq's TPM budget]\\n" + content[-1800:]
+        newest = items[-1].get("content", "")
+        if isinstance(newest, str) and len(newest) > 6000:
+            items[-1]["content"] = "[earlier part of this message trimmed]\\n" + newest[-6000:]
+    return items
+
+
 async def llm_message(messages, *, temperature=1.0, max_tokens=1024, tools=None, tool_choice="auto", model=None, request_delay=0.0):
     use_model = model or MODEL
     extra = {"reasoning_effort": "medium"} if use_model.startswith("openai/gpt-oss") else {}
@@ -1159,10 +1184,21 @@ async def llm_message(messages, *, temperature=1.0, max_tokens=1024, tools=None,
                 log.error("%s belongs to a restricted Groq organization and is now disabled", key_tag(i))
                 last_err = e
             elif status_code == 413:
-                cooldown = _retry_after_seconds(e)
-                _set_key_health(key, "limited", cooldown)
-                log.warning("%s hit Groq's request/token limit; cooling down for %.0fs", key_tag(i), cooldown)
-                last_err = e
+                compacted = _trim_messages_for_groq(messages)
+                if compacted != messages:
+                    try:
+                        resp = await groq_clients[i].chat.completions.create(
+                            model=use_model, messages=compacted, temperature=temperature,
+                            max_completion_tokens=max_tokens, extra_body=extra, **kwargs,
+                        )
+                        _set_key_health(key, "ok")
+                        log.warning("Groq TPM limit hit; request succeeded after trimming conversation context")
+                        return resp.choices[0].message
+                    except Exception as retry_error:
+                        log.error("Groq request still failed after context trimming: %s", type(retry_error).__name__)
+                        raise retry_error
+                log.error("Groq rejected oversized request; skipping API-key rotation for organization-scoped TPM limit")
+                raise e
             else:
                 log.warning("%s got a non-retryable bad request (model %s, status %s)", key_tag(i), use_model, status_code)
                 raise
@@ -1170,10 +1206,21 @@ async def llm_message(messages, *, temperature=1.0, max_tokens=1024, tools=None,
             raise
         except Exception as e:
             if getattr(e, "status_code", None) == 413:
-                cooldown = _retry_after_seconds(e)
-                _set_key_health(key, "limited", cooldown)
-                log.warning("%s hit Groq's token-per-minute limit; cooling down for %.0fs", key_tag(i), cooldown)
-                last_err = e
+                compacted = _trim_messages_for_groq(messages)
+                if compacted != messages:
+                    try:
+                        resp = await groq_clients[i].chat.completions.create(
+                            model=use_model, messages=compacted, temperature=temperature,
+                            max_completion_tokens=max_tokens, extra_body=extra, **kwargs,
+                        )
+                        _set_key_health(key, "ok")
+                        log.warning("Groq TPM limit hit; request succeeded after trimming conversation context")
+                        return resp.choices[0].message
+                    except Exception as retry_error:
+                        log.error("Groq request still failed after context trimming: %s", type(retry_error).__name__)
+                        raise retry_error
+                log.error("Groq rejected oversized request; skipping API-key rotation for organization-scoped TPM limit")
+                raise e
             elif getattr(e, "status_code", None) == 401:
                 _set_key_health(key, "invalid")
                 log.error("%s rejected authentication and is now disabled", key_tag(i))
