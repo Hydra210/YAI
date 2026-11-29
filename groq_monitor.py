@@ -244,12 +244,14 @@ def register_key(key: str, key_label: str) -> None:
     state["label"] = str(key_label)[:40]
 
 
-def snapshot() -> dict:
-    """Return a secret-free, read-only view for the creator's live dashboard."""
+def snapshot(allowed_labels: set[str] | None = None) -> dict:
+    """Return secret-free telemetry, optionally restricted to dashboard-saved keys."""
     now = time.monotonic()
     pools = []
     events = []
     for ident, state in list(_STATES.items()):
+        if allowed_labels is not None and state.get("label") not in allowed_labels:
+            continue
         seen = state.get("last_seen", 0.0)
         pools.append({
             "id": ident,
@@ -267,7 +269,10 @@ def snapshot() -> dict:
             "rpm_window": len(state.get("requests", ())),
             "last_usage": state.get("last_usage"),
         })
-        events.extend(list(state.get("events", ())))
+        events.extend(
+            event for event in state.get("events", ())
+            if allowed_labels is None or event.get("key") in allowed_labels
+        )
     pools.sort(key=lambda item: (item["status"] != "in_flight", item["label"]))
     events.sort(key=lambda item: item.get("at", 0), reverse=True)
     return {
