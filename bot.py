@@ -540,7 +540,7 @@ _key_cursor = 0
 _KEY_STATE: dict[str, str] = {}
 _KEY_COOLDOWNS: dict[str, float] = {}
 _KEY_STATE_LOCK = asyncio.Lock()
-MAX_KEY_ATTEMPTS = max(1, int(os.getenv("MAX_GROQ_KEY_ATTEMPTS", "4")))
+MAX_KEY_ATTEMPTS = max(1, int(os.getenv("MAX_GROQ_KEY_ATTEMPTS", str(len(GROQ_KEYS)))))
 DEFAULT_RATE_LIMIT_COOLDOWN = max(10, int(os.getenv("GROQ_RATE_LIMIT_COOLDOWN_SECONDS", "60")))
 
 
@@ -579,15 +579,12 @@ def _retry_after_seconds(exc) -> float:
     return float(DEFAULT_RATE_LIMIT_COOLDOWN)
 
 
-log.info("loaded %d groq key(s): %s", len(groq_clients), ", ".join(f"#{n} (...{k[-4:]})" for n, k in enumerate(GROQ_KEYS, 1)))
+log.info("loaded %d independent Groq account key(s); automatic key-attempt ceiling: %d", len(groq_clients), min(MAX_KEY_ATTEMPTS, len(groq_clients)))
 
 
 def key_tag(i: int) -> str:
-    """How a key shows up in the logs: its position in GROQ_API_KEYS and its last 4 characters (never the whole key)."""
-    try:
-        return f"groq key #{i + 1} (...{GROQ_KEYS[i][-4:]})"
-    except IndexError:  # the key was just removed on the /keys page
-        return f"groq key #{i + 1}"
+    """Use only the key's current list position in logs; never reveal key fragments."""
+    return f"groq key #{i + 1}"
 
     
 async def _groq_create(i: int, *, model, messages, temperature=1.0, max_completion_tokens=1024, extra_body=None, **kwargs):
@@ -1250,7 +1247,11 @@ async def llm_message(messages, *, temperature=1.0, max_tokens=1024, tools=None,
         disabled = sum(1 for key in GROQ_KEYS if _key_health(key)[0] in {"invalid", "restricted"})
         raise RuntimeError(f"no Groq keys currently available ({disabled} invalid/restricted; others may be cooling down)")
 
+    # The default ceiling follows the number of currently healthy keys.
+    # A manual MAX_GROQ_KEY_ATTEMPTS setting can still impose a lower ceiling.
     attempts = min(MAX_KEY_ATTEMPTS, len(eligible))
+    log.info("Groq key capacity: %d eligible of %d configured; this request may try up to %d key(s)",
+             len(eligible), len(groq_clients), attempts)
     for attempt, i in enumerate(eligible[:attempts]):
         _key_cursor = (i + 1) % len(groq_clients)
         key = GROQ_KEYS[i]
