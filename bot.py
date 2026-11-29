@@ -1225,7 +1225,10 @@ async def llm_message(messages, *, temperature=1.0, max_tokens=1024, tools=None,
 
     # Dynamic think-time: light requests pass quickly; heavier requests reserve
     # more of the shared TPM budget and naturally wait longer before hitting Groq.
-    await _pace_groq_request(messages, tools, max_tokens)
+    # The API's max output is a ceiling, not a prediction. Everyday replies are short,
+    # so don't reserve the full completion ceiling in the shared TPM scheduler.
+    expected_output = min(max_tokens, 250 if not tools else 600)
+    await _pace_groq_request(messages, tools, expected_output)
 
     # Never sweep every key on one request. Skip keys already known to be invalid,
     # restricted, or still inside their rate-limit cooldown.
@@ -3152,7 +3155,7 @@ async def persona_command(interaction: discord.Interaction, action: app_commands
 async def about_command(interaction: discord.Interaction, topic: app_commands.Choice[str] | None = None):
     t = topic.value if topic else "new"
     if t == "new":
-        msg = about.format_changelog(3)
+        msg = about.format_changelog(1)
     elif t == "tour":
         msg = about.about_text()
     elif t == "version":
