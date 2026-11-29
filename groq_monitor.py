@@ -115,7 +115,7 @@ async def before_request(key: str, model: str, estimated_tokens: int, key_label:
             daily_remaining = state["tpm"]["requests_remaining"]
             daily_reset = state["tpm"]["requests_reset_s"]
             if daily_remaining is not None and daily_remaining <= 0 and daily_reset is not None:
-                daily_elapsed = max(0.0, now - state.get("requests_updated", 0.0))
+                daily_elapsed = max(0.0, now - state["tpm"]["requests_updated"])
                 if daily_elapsed >= daily_reset:
                     state["tpm"]["requests_remaining"] = state["tpm"]["request_limit"]
                     state["tpm"]["requests_updated"] = now
