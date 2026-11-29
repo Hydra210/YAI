@@ -30,6 +30,7 @@ import channel_policy
 import editguard
 import llm_recovery
 import pacing
+import groq_monitor
 import safety
 import skills
 import slang
@@ -588,6 +589,25 @@ def key_tag(i: int) -> str:
     except IndexError:  # the key was just removed on the /keys page
         return f"groq key #{i + 1}"
 
+    
+async def _groq_create(i: int, *, model, messages, temperature=1.0, max_completion_tokens=1024, extra_body=None, **kwargs):
+    """Call Groq through provider telemetry; this middleware is never exposed to the model."""
+    key = GROQ_KEYS[i]
+    label = key_tag(i)
+    estimate = _estimate_groq_tokens(messages, kwargs.get("tools"), max_completion_tokens)
+    await groq_monitor.before_request(key, model, estimate, label)
+    try:
+        raw = await groq_clients[i].chat.completions.with_raw_response.create(
+            model=model, messages=messages, temperature=temperature,
+            max_completion_tokens=max_completion_tokens, extra_body=extra_body or {}, **kwargs,
+        )
+        response = await raw.parse()
+        groq_monitor.record_response(key, model, raw.headers, getattr(response, "usage", None), label)
+        return response
+    except Exception as error:
+        groq_monitor.record_error(key, model, error, label)
+        raise
+
 
 # ---- /keys page: which Groq keys work right now ------------------------------------------------------------------------
 KEYS_PAGE_TOKEN = (os.getenv("KEYS_PAGE_TOKEN") or "").strip()  # optional: when set, /keys needs ?token=<this>
@@ -786,9 +806,7 @@ async def check_key(i: int, client=None, *, key: str | None = None, source: str 
     try:
         extra = {"reasoning_effort": "low"} if MODEL.startswith("openai/gpt-oss") else {}
         await asyncio.wait_for(
-            client.chat.completions.create(
-                model=MODEL, messages=[{"role": "user", "content": "hi"}], max_completion_tokens=16, extra_body=extra,
-            ),
+            _groq_create(i, model=MODEL, messages=[{"role": "user", "content": "hi"}], max_completion_tokens=16, extra_body=extra),
             timeout=20,
         )
     except asyncio.TimeoutError:
@@ -1249,10 +1267,8 @@ async def llm_message(messages, *, temperature=1.0, max_tokens=1024, tools=None,
         _key_cursor = (i + 1) % len(groq_clients)
         key = GROQ_KEYS[i]
         try:
-            resp = await groq_clients[i].chat.completions.create(
-                model=use_model, messages=messages, temperature=temperature,
-                max_completion_tokens=max_tokens, extra_body=extra, **kwargs,
-            )
+            resp = await _groq_create(i, model=use_model, messages=messages, temperature=temperature,
+                max_completion_tokens=max_tokens, extra_body=extra, **kwargs)
             _set_key_health(key, "ok")
             return resp.choices[0].message
         except RateLimitError as e:
@@ -1274,10 +1290,8 @@ async def llm_message(messages, *, temperature=1.0, max_tokens=1024, tools=None,
                 compacted = _trim_messages_for_groq(messages)
                 if compacted != messages:
                     try:
-                        resp = await groq_clients[i].chat.completions.create(
-                            model=use_model, messages=compacted, temperature=temperature,
-                            max_completion_tokens=max_tokens, extra_body=extra, **kwargs,
-                        )
+                        resp = await _groq_create(i, model=use_model, messages=compacted, temperature=temperature,
+                            max_completion_tokens=max_tokens, extra_body=extra, **kwargs)
                         _set_key_health(key, "ok")
                         log.warning("Groq TPM limit hit; request succeeded after trimming conversation context")
                         return resp.choices[0].message
@@ -1296,10 +1310,8 @@ async def llm_message(messages, *, temperature=1.0, max_tokens=1024, tools=None,
                 compacted = _trim_messages_for_groq(messages)
                 if compacted != messages:
                     try:
-                        resp = await groq_clients[i].chat.completions.create(
-                            model=use_model, messages=compacted, temperature=temperature,
-                            max_completion_tokens=max_tokens, extra_body=extra, **kwargs,
-                        )
+                        resp = await _groq_create(i, model=use_model, messages=compacted, temperature=temperature,
+                            max_completion_tokens=max_tokens, extra_body=extra, **kwargs)
                         _set_key_health(key, "ok")
                         log.warning("Groq TPM limit hit; request succeeded after trimming conversation context")
                         return resp.choices[0].message
