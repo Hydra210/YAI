@@ -63,6 +63,8 @@ def _state(key: str) -> dict:
             "request_limit": None, "requests_remaining": None,
             "requests_reset_s": None, "requests_updated": 0.0, "last_model": None,
             "last_usage": None, "last_seen": 0.0, "next_token_at": 0.0,
+            "label": ident, "in_flight": 0, "total_requests": 0, "total_tokens": 0,
+            "last_status": "idle", "events": deque(maxlen=100),
         }
     return _STATES[ident]
 
@@ -79,6 +81,7 @@ async def before_request(key: str, model: str, estimated_tokens: int, key_label:
         wait_for = 0.0
         async with _LOCK:
             state = _state(key)
+            state["label"] = key_label
             now = time.monotonic()
             window = state["requests"]
             while window and now - window[0] >= 60:
@@ -131,6 +134,9 @@ async def before_request(key: str, model: str, estimated_tokens: int, key_label:
 
             if wait_for <= 0:
                 window.append(now)
+                state["in_flight"] += 1
+                state["total_requests"] += 1
+                state["last_status"] = "in_flight"
                 if state["requests_remaining"] is not None:
                     state["requests_remaining"] = max(0, state["requests_remaining"] - 1)
                 state["last_model"] = model
@@ -180,7 +186,10 @@ def record_response(key: str, model: str, headers, usage, key_label: str, status
         }
 
     state = _state(key)
+    state["label"] = key_label
     now = time.monotonic()
+    state["in_flight"] = max(0, state["in_flight"] - 1)
+    state["last_status"] = "active" if state["in_flight"] else ("success" if status == "success" else "error")
     if token_limit is not None:
         state["token_limit"] = token_limit
     if token_remaining is not None:
@@ -200,8 +209,12 @@ def record_response(key: str, model: str, headers, usage, key_label: str, status
     if request_limit is not None and state["requests_remaining"] is None:
         state["requests_remaining"] = request_limit
     state["last_usage"] = usage_data
+    if usage_data and isinstance(usage_data.get("total_tokens"), int):
+        state["total_tokens"] += max(0, usage_data["total_tokens"])
     state["last_model"] = model
     state["last_seen"] = now
+    state["events"].appendleft({"at": time.time(), "key": key_label, "model": model,
+                                "status": status, "tokens": (usage_data or {}).get("total_tokens")})
 
     _emit("info" if status == "success" else "warning", "response_recorded",
           key=key_label, account_pool=_key_id(key), model=model, status=status, provider_tpm_limit=token_limit,
@@ -223,3 +236,40 @@ def record_error(key: str, model: str, error, key_label: str) -> None:
     _emit("error", "request_failed", key=key_label, model=model,
           status_code=status, error_type=type(error).__name__,
           retry_after=(_duration(headers.get("retry-after")) if hasattr(headers, "get") else None))
+
+
+def snapshot() -> dict:
+    """Return a secret-free, read-only view for the creator's live dashboard."""
+    now = time.monotonic()
+    pools = []
+    events = []
+    for ident, state in list(_STATES.items()):
+        seen = state.get("last_seen", 0.0)
+        pools.append({
+            "id": ident,
+            "label": state.get("label") or f"account {ident[:6]}",
+            "status": "in_flight" if state.get("in_flight", 0) else state.get("last_status", "idle"),
+            "in_flight": int(state.get("in_flight", 0)),
+            "requests": int(state.get("total_requests", 0)),
+            "tokens": int(state.get("total_tokens", 0)),
+            "model": state.get("last_model"),
+            "last_seen_seconds": round(max(0.0, now - seen), 1) if seen else None,
+            "tpm_limit": state.get("token_limit"),
+            "tpm_remaining": state.get("tokens_remaining"),
+            "rpd_limit": state.get("request_limit"),
+            "rpd_remaining": state.get("requests_remaining"),
+            "rpm_window": len(state.get("requests", ())),
+            "last_usage": state.get("last_usage"),
+        })
+        events.extend(list(state.get("events", ())))
+    pools.sort(key=lambda item: (item["status"] != "in_flight", item["label"]))
+    events.sort(key=lambda item: item.get("at", 0), reverse=True)
+    return {
+        "pools": pools,
+        "events": events[:100],
+        "active_requests": sum(item["in_flight"] for item in pools),
+        "known_accounts": len(pools),
+        "total_requests": sum(item["requests"] for item in pools),
+        "total_tokens": sum(item["tokens"] for item in pools),
+        "generated_at": time.time(),
+    }
