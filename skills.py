@@ -358,6 +358,11 @@ TRIGGERS = {
         re.I,
     ),
     "web": re.compile(r"https?://|\bwww\.|\b(?:website|webpage|web page|link|url|article|site)\b", re.I),
+    "core": re.compile(
+        r"\b(talk like|call me|keep (?:your )?replies?|keep it short|be nicer to me|be more|stop talking like|"
+        r"go back to normal|reset how you act|what tools do you have|can you do|can you make|can you create)\b",
+        re.I,
+    ),
     "about": re.compile(
         r"what(?:'s| is|s) new|\bnew (?:stuff|features?|update)|\bupdates?\b|change ?logs?|patch ?notes?|release notes?|\bversion\b|\bv\d+\.\d+|"
         r"what(?:'s| is| are|s)? (?:can |could )?(?:you|u|yuki|he) (?:do|can do)|what can (?:you|u|yuki|he)|what do (?:you|u) do|"
@@ -389,14 +394,9 @@ def select_skills(text: str, ctx: Ctx) -> list[Skill]:
     if mode == "always":
         return usable
     groups = {g for g, rx in TRIGGERS.items() if rx.search(text or "")}
-    # Always expose both web_search and fetch_url in auto mode. Search results
-    # explicitly invite the model to open a result for more detail; exposing only
-    # web_search makes that follow-up an invalid tool call.
-    groups.add("search")
-    groups.add("web")
+    # Only expose tools for intents that actually need them. Casual chat gets no tool schemas.
     if any(is_image(a) or is_audio_video(a) for a in ctx.attachments):
         groups.add("media")
-    groups.add("core")
     return [s for s in usable if s.group in groups]
 
 
