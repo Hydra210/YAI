@@ -661,6 +661,9 @@ class _Dashboard:
         if not self._ready():
             raise _Unavailable()
         import groq_monitor
+        for index, key in enumerate(getattr(self.context, "GROQ_KEYS", ())):
+            if isinstance(key, str) and key:
+                groq_monitor.register_key(key, f"Groq account #{index + 1}")
         self._still_valid(token, session)
         return web.json_response(groq_monitor.snapshot())
 
