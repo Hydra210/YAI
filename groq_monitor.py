@@ -238,6 +238,12 @@ def record_error(key: str, model: str, error, key_label: str) -> None:
           retry_after=(_duration(headers.get("retry-after")) if hasattr(headers, "get") else None))
 
 
+def register_key(key: str, key_label: str) -> None:
+    """Register a configured account without exposing its credential."""
+    state = _state(key)
+    state["label"] = str(key_label)[:40]
+
+
 def snapshot() -> dict:
     """Return a secret-free, read-only view for the creator's live dashboard."""
     now = time.monotonic()
