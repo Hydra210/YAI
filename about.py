@@ -12,12 +12,18 @@ so if a feature isn't listed he'll say he doesn't know about it rather than gues
 
 from __future__ import annotations
 
-VERSION = "1.22"
+VERSION = "1.23"
 VERSION_DATE = "2026-11-29"
-VERSION_NOTE = "live Groq quota monitoring and smarter per-key throttling"
+VERSION_NOTE = "multi-account Groq quota pools and adaptive key capacity"
 
 # newest first. "date" may be empty if you don't know it.
 CHANGELOG = [
+    {"version": "1.23", "date": "2026-11-29", "title": "multi-account Groq scaling and adaptive key capacity",
+     "changes": [
+         "each independent Groq account now has its own TPM and daily-request quota monitor, so separate accounts can contribute separate capacity without incorrectly sharing one pool.",
+         "Yuki automatically adapts its key-attempt ceiling to the number of healthy keys; rate-limited, invalid, and restricted keys are skipped, and recovered keys become eligible again.",
+         "quota reservations are tracked per account and concurrent response snapshots are handled conservatively; logs identify keys by number only, never by key fragments."
+     ]},
     {"version": "1.22", "date": "2026-11-29", "title": "live Groq quota monitoring and smarter throttling",
      "changes": [
          "Yuki now reads Groq rate-limit headers and actual token usage, tracks quota telemetry per API key, and delays requests predicted to exceed the available budget.",
