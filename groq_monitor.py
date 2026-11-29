@@ -23,7 +23,6 @@ _CONFIGURED_RPM = max(0, int(os.getenv("GROQ_RPM_LIMIT", "0")))
 _FALLBACK_TPM = max(1000, int(os.getenv("GROQ_TPM_LIMIT", "8000")))
 _TPM_UTILIZATION = min(0.95, max(0.50, float(os.getenv("GROQ_TPM_UTILIZATION", "0.82"))))
 _STATES: dict[str, dict] = {}
-_SHARED_TPM = {"token_limit": None, "tokens_remaining": None, "tokens_updated": 0.0, "tokens_reset_s": None, "request_limit": None, "requests_remaining": None, "requests_reset_s": None, "requests_updated": 0.0, "next_token_at": 0.0}
 _LOCK = asyncio.Lock()
 
 
@@ -63,7 +62,7 @@ def _state(key: str) -> dict:
             "tokens_updated": 0.0, "tokens_reset_s": None,
             "request_limit": None, "requests_remaining": None,
             "requests_reset_s": None, "last_model": None,
-            "last_usage": None, "last_seen": 0.0, "tpm": _SHARED_TPM,
+            "last_usage": None, "last_seen": 0.0, "next_token_at": 0.0,
         }
     return _STATES[ident]
 
@@ -90,36 +89,36 @@ async def before_request(key: str, model: str, estimated_tokens: int, key_label:
             if _CONFIGURED_RPM and len(window) >= _CONFIGURED_RPM:
                 wait_for = max(wait_for, 60 - (now - window[0]))
 
-            remaining = state["tpm"]["tokens_remaining"]
-            reset_s = state["tpm"]["tokens_reset_s"]
+            remaining = state["tokens_remaining"]
+            reset_s = state["tokens_reset_s"]
             if remaining is not None:
-                elapsed = max(0.0, now - state["tpm"]["tokens_updated"])
+                elapsed = max(0.0, now - state["tokens_updated"])
                 current_remaining = max(0, remaining)
                 if reset_s is not None and elapsed >= reset_s:
                     # The provider's reset window has elapsed; refresh the
                     # local estimate from its last exact limit header.
-                    current_remaining = state["tpm"]["token_limit"] or current_remaining
-                    state["tpm"]["tokens_reset_s"] = None
-                elif state["tpm"]["token_limit"]:
+                    current_remaining = state["token_limit"] or current_remaining
+                    state["tokens_reset_s"] = None
+                elif state["token_limit"]:
                     # Estimate gradual refill between provider snapshots. The
                     # exact limit comes from headers; this refill is explicitly
                     # an estimate, not a provider-reported remaining value.
-                    refill_per_second = max(1.0, state["tpm"]["token_limit"] / 60.0)
-                    current_remaining = min(state["tpm"]["token_limit"], current_remaining + elapsed * refill_per_second)
+                    refill_per_second = max(1.0, state["token_limit"] / 60.0)
+                    current_remaining = min(state["token_limit"], current_remaining + elapsed * refill_per_second)
                 if estimated_tokens > current_remaining:
                     if reset_s is not None and elapsed < reset_s:
                         wait_for = max(wait_for, max(0.25, reset_s - elapsed))
-                    elif state["tpm"]["token_limit"]:
-                        refill_per_second = max(1.0, state["tpm"]["token_limit"] / 60.0)
+                    elif state["token_limit"]:
+                        refill_per_second = max(1.0, state["token_limit"] / 60.0)
                         wait_for = max(wait_for, (estimated_tokens - current_remaining) / refill_per_second)
-            daily_remaining = state["tpm"]["requests_remaining"]
-            daily_reset = state["tpm"]["requests_reset_s"]
+            daily_remaining = state["requests_remaining"]
+            daily_reset = state["requests_reset_s"]
             if daily_remaining is not None and daily_remaining <= 0 and daily_reset is not None:
-                daily_elapsed = max(0.0, now - state["tpm"]["requests_updated"])
+                daily_elapsed = max(0.0, now - state["requests_updated"])
                 if daily_elapsed >= daily_reset:
-                    state["tpm"]["requests_remaining"] = state["tpm"]["request_limit"]
-                    state["tpm"]["requests_updated"] = now
-                    state["tpm"]["requests_reset_s"] = None
+                    state["requests_remaining"] = state["request_limit"]
+                    state["requests_updated"] = now
+                    state["requests_reset_s"] = None
                 else:
                     wait_for = max(wait_for, max(0.25, daily_reset - daily_elapsed))
 
@@ -128,24 +127,24 @@ async def before_request(key: str, model: str, estimated_tokens: int, key_label:
             # data is available, the provider snapshot controls admission.
             if remaining is None:
                 token_rate = ((_FALLBACK_TPM * _TPM_UTILIZATION) / 60.0)
-                wait_for = max(wait_for, state["tpm"]["next_token_at"] - now)
+                wait_for = max(wait_for, state["next_token_at"] - now)
 
             if wait_for <= 0:
                 window.append(now)
-                if state["tpm"]["requests_remaining"] is not None:
-                    state["tpm"]["requests_remaining"] = max(0, state["tpm"]["requests_remaining"] - 1)
+                if state["requests_remaining"] is not None:
+                    state["requests_remaining"] = max(0, state["requests_remaining"] - 1)
                 state["last_model"] = model
                 state["last_seen"] = now
                 if remaining is not None:
-                    state["tpm"]["tokens_remaining"] = max(0, current_remaining - max(0, estimated_tokens))
-                    state["tpm"]["tokens_updated"] = now
+                    state["tokens_remaining"] = max(0, current_remaining - max(0, estimated_tokens))
+                    state["tokens_updated"] = now
                 else:
                     token_rate = max(1.0, (_FALLBACK_TPM * _TPM_UTILIZATION) / 60.0)
-                    state["tpm"]["next_token_at"] = max(now, state["tpm"]["next_token_at"]) + (max(0, estimated_tokens) / token_rate)
-                _emit("info", "request_admitted", key=key_label, model=model,
+                    state["next_token_at"] = max(now, state["next_token_at"]) + (max(0, estimated_tokens) / token_rate)
+                _emit("info", "request_admitted", key=key_label, account_pool=_key_id(key), model=model,
                       estimated_tokens=estimated_tokens,
                       provider_tpm_remaining=remaining,
-                      provider_tpm_limit=state["tpm"]["token_limit"],
+                      provider_tpm_limit=state["token_limit"],
                       rpm_window_count=len(window),
                       rpm_limit=_CONFIGURED_RPM or None,
                       rpm_limit_source="configured" if _CONFIGURED_RPM else "not_reported")
@@ -183,27 +182,27 @@ def record_response(key: str, model: str, headers, usage, key_label: str, status
     state = _state(key)
     now = time.monotonic()
     if token_limit is not None:
-        state["tpm"]["token_limit"] = token_limit
+        state["token_limit"] = token_limit
     if token_remaining is not None:
-        state["tpm"]["tokens_remaining"] = token_remaining
-        state["tpm"]["tokens_updated"] = now
+        state["tokens_remaining"] = token_remaining
+        state["tokens_updated"] = now
     if token_reset is not None:
-        state["tpm"]["tokens_reset_s"] = token_reset
+        state["tokens_reset_s"] = token_reset
     if request_limit is not None:
-        state["tpm"]["request_limit"] = request_limit  # Groq header is requests/day, not RPM.
+        state["request_limit"] = request_limit  # Groq header is requests/day, not RPM.
     if request_remaining is not None:
-        state["tpm"]["requests_remaining"] = request_remaining
+        state["requests_remaining"] = request_remaining
     if request_reset is not None:
-        state["tpm"]["requests_reset_s"] = request_reset
-        state["tpm"]["requests_updated"] = now
-    if request_limit is not None and state["tpm"]["requests_remaining"] is None:
-        state["tpm"]["requests_remaining"] = request_limit
+        state["requests_reset_s"] = request_reset
+        state["requests_updated"] = now
+    if request_limit is not None and state["requests_remaining"] is None:
+        state["requests_remaining"] = request_limit
     state["last_usage"] = usage_data
     state["last_model"] = model
     state["last_seen"] = now
 
     _emit("info" if status == "success" else "warning", "response_recorded",
-          key=key_label, model=model, status=status, provider_tpm_limit=token_limit,
+          key=key_label, account_pool=_key_id(key), model=model, status=status, provider_tpm_limit=token_limit,
           provider_tpm_remaining=token_remaining, provider_tpm_reset_seconds=token_reset,
           provider_request_limit_per_day=request_limit,
           provider_requests_remaining_today=request_remaining,
