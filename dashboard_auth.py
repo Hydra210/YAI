@@ -661,11 +661,18 @@ class _Dashboard:
         if not self._ready():
             raise _Unavailable()
         import groq_monitor
-        for index, key in enumerate(getattr(self.context, "GROQ_KEYS", ())):
-            if isinstance(key, str) and key:
-                groq_monitor.register_key(key, f"Groq account #{index + 1}")
+        keys = getattr(self.context, "GROQ_KEYS", ())
+        sources = getattr(self.context, "KEY_SOURCES", ())
+        key_tag = getattr(self.context, "key_tag", None)
+        saved_labels = set()
+        for index, (key, source) in enumerate(zip(keys, sources)):
+            if source != "saved" or not isinstance(key, str) or not key:
+                continue
+            label = key_tag(index) if callable(key_tag) else f"groq key #{index + 1}"
+            saved_labels.add(label)
+            groq_monitor.register_key(key, label)
         self._still_valid(token, session)
-        return web.json_response(groq_monitor.snapshot())
+        return web.json_response(groq_monitor.snapshot(allowed_labels=saved_labels))
 
     async def guilds(self, request):
         session, ids = await self._identity_and_guilds(request)
