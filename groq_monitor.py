@@ -20,6 +20,8 @@ log = logging.getLogger("yuki.groq_monitor")
 # ceiling when the owner explicitly configures one; otherwise report local
 # rolling request counts as estimates.
 _CONFIGURED_RPM = max(0, int(os.getenv("GROQ_RPM_LIMIT", "0")))
+_FALLBACK_TPM = max(1000, int(os.getenv("GROQ_TPM_LIMIT", "8000")))
+_TPM_UTILIZATION = min(0.95, max(0.50, float(os.getenv("GROQ_TPM_UTILIZATION", "0.82"))))
 _STATES: dict[str, dict] = {}
 _LOCK = asyncio.Lock()
 
@@ -60,7 +62,7 @@ def _state(key: str) -> dict:
             "tokens_updated": 0.0, "tokens_reset_s": None,
             "request_limit": None, "requests_remaining": None,
             "requests_reset_s": None, "last_model": None,
-            "last_usage": None, "last_seen": 0.0,
+            "last_usage": None, "last_seen": 0.0, "next_token_at": 0.0,
         }
     return _STATES[ident]
 
@@ -111,7 +113,19 @@ async def before_request(key: str, model: str, estimated_tokens: int, key_label:
             daily_reset = state["requests_reset_s"]
             if daily_remaining is not None and daily_remaining <= 0 and daily_reset is not None:
                 daily_elapsed = max(0.0, now - state.get("requests_updated", 0.0))
-                wait_for = max(wait_for, max(0.25, daily_reset - daily_elapsed))
+                if daily_elapsed >= daily_reset:
+                    state["requests_remaining"] = state["request_limit"]
+                    state["requests_updated"] = now
+                    state["requests_reset_s"] = None
+                else:
+                    wait_for = max(wait_for, max(0.25, daily_reset - daily_elapsed))
+
+            # Before the first response header arrives, pace this key against
+            # the configured fallback TPM. Once exact provider remaining-token
+            # data is available, the provider snapshot controls admission.
+            if remaining is None:
+                token_rate = ((_FALLBACK_TPM * _TPM_UTILIZATION) / 60.0)
+                wait_for = max(wait_for, state["next_token_at"] - now)
 
             if wait_for <= 0:
                 window.append(now)
@@ -120,6 +134,9 @@ async def before_request(key: str, model: str, estimated_tokens: int, key_label:
                 if remaining is not None:
                     state["tokens_remaining"] = max(0, current_remaining - max(0, estimated_tokens))
                     state["tokens_updated"] = now
+                else:
+                    token_rate = max(1.0, (_FALLBACK_TPM * _TPM_UTILIZATION) / 60.0)
+                    state["next_token_at"] = max(now, state["next_token_at"]) + (max(0, estimated_tokens) / token_rate)
                 _emit("info", "request_admitted", key=key_label, model=model,
                       estimated_tokens=estimated_tokens,
                       provider_tpm_remaining=remaining,
@@ -174,6 +191,8 @@ def record_response(key: str, model: str, headers, usage, key_label: str, status
     if request_reset is not None:
         state["requests_reset_s"] = request_reset
         state["requests_updated"] = now
+    if request_limit is not None and state["requests_remaining"] is None:
+        state["requests_remaining"] = request_limit
     state["last_usage"] = usage_data
     state["last_model"] = model
     state["last_seen"] = now
