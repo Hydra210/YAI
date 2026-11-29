@@ -1134,17 +1134,16 @@ def _trim_messages_for_groq(messages, max_chars=15000):
     return items
 
 
-# Adaptive Groq token pacing. Keys in one organization share the same TPM pool.
+# Adaptive Groq token pacing. API keys in one organization share the same TPM pool.
 GROQ_TPM_LIMIT = max(1000, int(os.getenv("GROQ_TPM_LIMIT", "8000")))
 GROQ_TPM_UTILIZATION = min(0.95, max(0.50, float(os.getenv("GROQ_TPM_UTILIZATION", "0.82"))))
 _GROQ_BUCKET_CAPACITY = int(GROQ_TPM_LIMIT * GROQ_TPM_UTILIZATION)
-_groq_bucket_tokens = float(_GROQ_BUCKET_CAPACITY)
-_groq_bucket_updated = time.monotonic()
-_groq_bucket_lock = asyncio.Lock()
+_groq_next_request_at = time.monotonic()
+_groq_pacing_lock = asyncio.Lock()
 
 
 def _estimate_groq_tokens(messages, tools=None, max_tokens=0) -> int:
-    """Conservative lightweight estimate; includes prompts, tool schemas and output budget."""
+    """Conservative estimate including prompt, tool schemas, and reserved output tokens."""
     try:
         payload = json.dumps({"messages": messages, "tools": tools or []}, ensure_ascii=False, default=str)
     except Exception:
@@ -1153,8 +1152,8 @@ def _estimate_groq_tokens(messages, tools=None, max_tokens=0) -> int:
 
 
 async def _pace_groq_request(messages, tools=None, max_tokens=0) -> float:
-    """Reserve estimated tokens in a shared per-process token bucket; heavy calls wait longer."""
-    global _groq_bucket_tokens, _groq_bucket_updated
+    """Schedule request starts in proportion to estimated token cost."""
+    global _groq_next_request_at
     estimate = _estimate_groq_tokens(messages, tools, max_tokens)
     if estimate > _GROQ_BUCKET_CAPACITY:
         input_budget = max(1200, _GROQ_BUCKET_CAPACITY - max(0, int(max_tokens)))
@@ -1165,28 +1164,22 @@ async def _pace_groq_request(messages, tools=None, max_tokens=0) -> float:
     if estimate > _GROQ_BUCKET_CAPACITY:
         raise ValueError(
             f"request is still too large for the configured Groq TPM budget "
-            f"({estimate} estimated tokens; budget {_GROQ_BUCKET_CAPACITY})"
+            f"({estimate} estimated tokens; safe request budget {_GROQ_BUCKET_CAPACITY})"
         )
 
-    waited = 0.0
-    async with _groq_bucket_lock:
+    rate_per_second = (GROQ_TPM_LIMIT * GROQ_TPM_UTILIZATION) / 60.0
+    async with _groq_pacing_lock:
         now = time.monotonic()
-        elapsed = max(0.0, now - _groq_bucket_updated)
-        refill_per_second = GROQ_TPM_LIMIT / 60.0
-        _groq_bucket_tokens = min(
-            float(_GROQ_BUCKET_CAPACITY),
-            _groq_bucket_tokens + elapsed * refill_per_second,
-        )
-        _groq_bucket_updated = now
-        if _groq_bucket_tokens < estimate:
-            waited = (estimate - _groq_bucket_tokens) / refill_per_second
-            _groq_bucket_tokens = 0.0
-            _groq_bucket_updated = now + waited
-        else:
-            _groq_bucket_tokens -= estimate
+        scheduled_at = max(now, _groq_next_request_at)
+        waited = scheduled_at - now
+        # Reserve this request's token cost before releasing the lock so concurrent
+        # messages cannot all pass the limiter at once.
+        _groq_next_request_at = scheduled_at + (estimate / rate_per_second)
     if waited > 0:
-        log.info("adaptive Groq pacing: %.1fs for %d estimated tokens (%.0f%% of TPM budget)",
-                 waited, estimate, estimate / _GROQ_BUCKET_CAPACITY * 100)
+        log.info(
+            "adaptive Groq pacing: %.1fs before request (%d estimated tokens; %.0f%% of safe TPM budget)",
+            waited, estimate, estimate / _GROQ_BUCKET_CAPACITY * 100,
+        )
         await asyncio.sleep(waited)
     return waited
 
