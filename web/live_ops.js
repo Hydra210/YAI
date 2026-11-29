@@ -10,9 +10,6 @@
   nav.type = 'button';
   nav.className = 'nav-item live-ops-nav';
   nav.innerHTML = '<span class="live-ops-nav-mark" aria-hidden="true"></span><span>live ops</span><span class="live-ops-live-dot" aria-hidden="true"></span>';
-  const style = document.createElement('style');
-  style.textContent = '.live-ops-nav-mark{width:17px;height:17px;border:1.5px solid currentColor;border-radius:5px;display:inline-block;position:relative}.live-ops-nav-mark:after{content:"";position:absolute;left:3px;right:3px;top:7px;height:1px;background:currentColor;box-shadow:0 -4px currentColor,0 4px currentColor}.live-ops-live-dot{width:6px;height:6px;border-radius:50%;background:#777;margin-left:auto}.live-ops-nav.ready .live-ops-live-dot{background:#a6d8b2;box-shadow:0 0 9px #a6d8b288}';
-  document.head.append(style);
   async function getData() {
     const response = await fetch('/dashboard/api/live-ops', { credentials: 'same-origin', cache: 'no-store' });
     if (response.status === 403 || response.status === 401) return null;
@@ -38,8 +35,8 @@
     const track = node('div', 'ops-quota-track');
     const fill = node('span', 'ops-quota-fill');
     const p = pct(remaining, limit);
-    if (p !== null) fill.style.width = p + '%';
-    else fill.style.width = '0%';
+    const widthClass = p === null ? 0 : Math.round(p / 5) * 5;
+    fill.classList.add('w-' + widthClass);
     if (p !== null && p < 15) fill.classList.add('low');
     track.append(fill); wrap.append(track);
     return wrap;
@@ -154,6 +151,9 @@
     timer = setInterval(refresh, 3000);
   }
   nav.addEventListener('click', start);
+  document.addEventListener('click', (event) => {
+    if (event.target !== nav && !nav.contains(event.target) && event.target.closest && event.target.closest('.nav-item')) stop();
+  }, true);
   async function install() {
     try {
       const data = await getData();
