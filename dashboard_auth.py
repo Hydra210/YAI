@@ -651,6 +651,19 @@ class _Dashboard:
         return web.json_response({"total": len(guilds), "guilds": guilds,
                                   "discord_counts": install_counts})
 
+    async def live_ops(self, request):
+        """Creator-only, read-only operational telemetry. Never expose prompts or credentials."""
+        token, session = self._session(request)
+        user = await self._identity(token, session)
+        owner_id = int(getattr(self.context, "OWNER_ID", 0) or 0)
+        if not owner_id or str(user["id"]) != str(owner_id):
+            raise _Forbidden()
+        if not self._ready():
+            raise _Unavailable()
+        import groq_monitor
+        self._still_valid(token, session)
+        return web.json_response(groq_monitor.snapshot())
+
     async def guilds(self, request):
         session, ids = await self._identity_and_guilds(request)
         client = self.context.client
@@ -829,6 +842,7 @@ def setup_dashboard(app, context):
     app.router.add_get("/dashboard/api/me", dashboard.me)
     app.router.add_get("/dashboard/api/bot-profile", dashboard.bot_profile)
     app.router.add_get("/dashboard/api/statistics", dashboard.statistics)
+    app.router.add_get("/dashboard/api/live-ops", dashboard.live_ops)
     app.router.add_get("/dashboard/api/guilds", dashboard.guilds)
     app.router.add_get("/dashboard/api/guilds/{guild_id}", dashboard.snapshot)
     app.router.add_put("/dashboard/api/guilds/{guild_id}", dashboard.update)
