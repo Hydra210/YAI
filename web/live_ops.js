@@ -88,8 +88,8 @@
         item.append(node('strong', '', fmt(value)), node('span', '', label)); mini.append(item);
       });
       card.append(mini);
-      card.append(quota('TOKENS / MINUTE', pool.tpm_remaining, pool.tpm_limit));
-      card.append(quota('DAILY REQUESTS', pool.rpd_remaining, pool.rpd_limit));
+      card.append(quota('TOKENS / MINUTE REMAINING', pool.tpm_remaining, pool.tpm_limit));
+      card.append(quota('DAILY API REQUESTS REMAINING', pool.rpd_remaining, pool.rpd_limit));
       card.append(node('div', 'ops-key-foot', 'Last activity · ' + ago(pool.last_seen_seconds)));
       grid.append(card);
     });
