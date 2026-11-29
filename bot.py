@@ -1134,6 +1134,63 @@ def _trim_messages_for_groq(messages, max_chars=15000):
     return items
 
 
+# Adaptive Groq token pacing. Keys in one organization share the same TPM pool.
+GROQ_TPM_LIMIT = max(1000, int(os.getenv("GROQ_TPM_LIMIT", "8000")))
+GROQ_TPM_UTILIZATION = min(0.95, max(0.50, float(os.getenv("GROQ_TPM_UTILIZATION", "0.82"))))
+_GROQ_BUCKET_CAPACITY = int(GROQ_TPM_LIMIT * GROQ_TPM_UTILIZATION)
+_groq_bucket_tokens = float(_GROQ_BUCKET_CAPACITY)
+_groq_bucket_updated = time.monotonic()
+_groq_bucket_lock = asyncio.Lock()
+
+
+def _estimate_groq_tokens(messages, tools=None, max_tokens=0) -> int:
+    """Conservative lightweight estimate; includes prompts, tool schemas and output budget."""
+    try:
+        payload = json.dumps({"messages": messages, "tools": tools or []}, ensure_ascii=False, default=str)
+    except Exception:
+        payload = str(messages) + str(tools or "")
+    return max(1, int(len(payload) / 3.2) + max(0, int(max_tokens)))
+
+
+async def _pace_groq_request(messages, tools=None, max_tokens=0) -> float:
+    """Reserve estimated tokens in a shared per-process token bucket; heavy calls wait longer."""
+    global _groq_bucket_tokens, _groq_bucket_updated
+    estimate = _estimate_groq_tokens(messages, tools, max_tokens)
+    if estimate > _GROQ_BUCKET_CAPACITY:
+        input_budget = max(1200, _GROQ_BUCKET_CAPACITY - max(0, int(max_tokens)))
+        compacted = _trim_messages_for_groq(messages, max_chars=int(input_budget * 3.2))
+        if compacted != messages:
+            messages[:] = compacted
+            estimate = _estimate_groq_tokens(messages, tools, max_tokens)
+    if estimate > _GROQ_BUCKET_CAPACITY:
+        raise ValueError(
+            f"request is still too large for the configured Groq TPM budget "
+            f"({estimate} estimated tokens; budget {_GROQ_BUCKET_CAPACITY})"
+        )
+
+    waited = 0.0
+    async with _groq_bucket_lock:
+        now = time.monotonic()
+        elapsed = max(0.0, now - _groq_bucket_updated)
+        refill_per_second = GROQ_TPM_LIMIT / 60.0
+        _groq_bucket_tokens = min(
+            float(_GROQ_BUCKET_CAPACITY),
+            _groq_bucket_tokens + elapsed * refill_per_second,
+        )
+        _groq_bucket_updated = now
+        if _groq_bucket_tokens < estimate:
+            waited = (estimate - _groq_bucket_tokens) / refill_per_second
+            _groq_bucket_tokens = 0.0
+            _groq_bucket_updated = now + waited
+        else:
+            _groq_bucket_tokens -= estimate
+    if waited > 0:
+        log.info("adaptive Groq pacing: %.1fs for %d estimated tokens (%.0f%% of TPM budget)",
+                 waited, estimate, estimate / _GROQ_BUCKET_CAPACITY * 100)
+        await asyncio.sleep(waited)
+    return waited
+
+
 async def llm_message(messages, *, temperature=1.0, max_tokens=1024, tools=None, tool_choice="auto", model=None, request_delay=0.0):
     use_model = model or MODEL
     extra = {"reasoning_effort": "medium"} if use_model.startswith("openai/gpt-oss") else {}
@@ -1142,6 +1199,10 @@ async def llm_message(messages, *, temperature=1.0, max_tokens=1024, tools=None,
     last_err = None
     if request_delay > 0:
         await asyncio.sleep(request_delay)
+
+    # Dynamic think-time: light requests pass quickly; heavier requests reserve
+    # more of the shared TPM budget and naturally wait longer before hitting Groq.
+    await _pace_groq_request(messages, tools, max_tokens)
 
     # Never sweep every key on one request. Skip keys already known to be invalid,
     # restricted, or still inside their rate-limit cooldown.
