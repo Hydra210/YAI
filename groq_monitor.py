@@ -91,18 +91,34 @@ async def before_request(key: str, model: str, estimated_tokens: int, key_label:
             reset_s = state["tokens_reset_s"]
             if remaining is not None:
                 elapsed = max(0.0, now - state["tokens_updated"])
-                # Do not invent replenishment rates. Treat provider remaining
-                # as a snapshot until its reset window expires.
                 current_remaining = max(0, remaining)
-                if estimated_tokens > current_remaining and reset_s is not None:
-                    wait_for = max(wait_for, max(0.25, reset_s - elapsed))
+                if reset_s is not None and elapsed >= reset_s:
+                    # The provider's reset window has elapsed; refresh the
+                    # local estimate from its last exact limit header.
+                    current_remaining = state["token_limit"] or current_remaining
+                    state["tokens_remaining"] = current_remaining
+                    state["tokens_updated"] = now
+                    state["tokens_reset_s"] = None
+                if estimated_tokens > current_remaining:
+                    if reset_s is not None and elapsed < reset_s:
+                        wait_for = max(wait_for, max(0.25, reset_s - elapsed))
+                    elif state["token_limit"]:
+                        # Conservative refill estimate when the provider omits
+                        # a reset header. Label remains an estimate in logs.
+                        refill_per_second = max(1.0, state["token_limit"] / 60.0)
+                        wait_for = max(wait_for, (estimated_tokens - current_remaining) / refill_per_second)
+            daily_remaining = state["requests_remaining"]
+            daily_reset = state["requests_reset_s"]
+            if daily_remaining is not None and daily_remaining <= 0 and daily_reset is not None:
+                daily_elapsed = max(0.0, now - state.get("requests_updated", 0.0))
+                wait_for = max(wait_for, max(0.25, daily_reset - daily_elapsed))
 
             if wait_for <= 0:
                 window.append(now)
                 state["last_model"] = model
                 state["last_seen"] = now
                 if remaining is not None:
-                    state["tokens_remaining"] = max(0, remaining - max(0, estimated_tokens))
+                    state["tokens_remaining"] = max(0, current_remaining - max(0, estimated_tokens))
                     state["tokens_updated"] = now
                 _emit("info", "request_admitted", key=key_label, model=model,
                       estimated_tokens=estimated_tokens,
@@ -157,6 +173,7 @@ def record_response(key: str, model: str, headers, usage, key_label: str, status
         state["requests_remaining"] = request_remaining
     if request_reset is not None:
         state["requests_reset_s"] = request_reset
+        state["requests_updated"] = now
     state["last_usage"] = usage_data
     state["last_model"] = model
     state["last_seen"] = now
