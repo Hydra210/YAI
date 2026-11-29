@@ -12,12 +12,18 @@ so if a feature isn't listed he'll say he doesn't know about it rather than gues
 
 from __future__ import annotations
 
-VERSION = "1.21"
+VERSION = "1.22"
 VERSION_DATE = "2026-11-29"
-VERSION_NOTE = "faster everyday conversations and improved AI reliability"
+VERSION_NOTE = "live Groq quota monitoring and smarter per-key throttling"
 
 # newest first. "date" may be empty if you don't know it.
 CHANGELOG = [
+    {"version": "1.22", "date": "2026-11-29", "title": "live Groq quota monitoring and smarter throttling",
+     "changes": [
+         "Yuki now reads Groq rate-limit headers and actual token usage, tracks quota telemetry per API key, and delays requests predicted to exceed the available budget.",
+         "Render logs now include structured rate-limit diagnostics, request estimates, actual usage, throttle waits, and provider errors without exposing API keys.",
+         "RPM is only enforced when explicitly configured; provider requests-per-day headers are kept separate from RPM estimates."
+     ]},
     {"version": "1.21", "date": "2026-11-29", "title": "faster conversations and improved reliability",
      "changes": [
          "ordinary conversation and simple questions now take a faster path, while requests that need tools keep their full capabilities.",
