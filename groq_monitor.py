@@ -98,15 +98,17 @@ async def before_request(key: str, model: str, estimated_tokens: int, key_label:
                     # The provider's reset window has elapsed; refresh the
                     # local estimate from its last exact limit header.
                     current_remaining = state["token_limit"] or current_remaining
-                    state["tokens_remaining"] = current_remaining
-                    state["tokens_updated"] = now
                     state["tokens_reset_s"] = None
+                elif state["token_limit"]:
+                    # Estimate gradual refill between provider snapshots. The
+                    # exact limit comes from headers; this refill is explicitly
+                    # an estimate, not a provider-reported remaining value.
+                    refill_per_second = max(1.0, state["token_limit"] / 60.0)
+                    current_remaining = min(state["token_limit"], current_remaining + elapsed * refill_per_second)
                 if estimated_tokens > current_remaining:
                     if reset_s is not None and elapsed < reset_s:
                         wait_for = max(wait_for, max(0.25, reset_s - elapsed))
                     elif state["token_limit"]:
-                        # Conservative refill estimate when the provider omits
-                        # a reset header. Label remains an estimate in logs.
                         refill_per_second = max(1.0, state["token_limit"] / 60.0)
                         wait_for = max(wait_for, (estimated_tokens - current_remaining) / refill_per_second)
             daily_remaining = state["requests_remaining"]
