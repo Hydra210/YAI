@@ -494,7 +494,7 @@ class _Dashboard:
 
     async def asset(self, request):
         name = request.match_info["name"]
-        if name not in ("dashboard.css", "dashboard.js"):
+        if name not in ("dashboard.css", "dashboard.js", "live_ops.css", "live_ops.js"):
             raise web.HTTPNotFound()
         path = _BASE / name
         if not path.is_file():
