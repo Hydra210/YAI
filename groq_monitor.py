@@ -129,6 +129,8 @@ async def before_request(key: str, model: str, estimated_tokens: int, key_label:
 
             if wait_for <= 0:
                 window.append(now)
+                if state["requests_remaining"] is not None:
+                    state["requests_remaining"] = max(0, state["requests_remaining"] - 1)
                 state["last_model"] = model
                 state["last_seen"] = now
                 if remaining is not None:
