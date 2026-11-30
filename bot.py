@@ -1611,7 +1611,7 @@ async def chat(messages, tools, sctx, force: str | None = None) -> str:
         calls = getattr(msg, "tool_calls", None)
         if calls:
             selected_names = []
-            allowed_for_round = tool_runtime.available_names(round_tools[0]) if round_tools else set()
+            allowed_for_round = tool_runtime.available_names(tools[0]) if tools else set()
             for call in calls:
                 selected_steps, _ = tool_runtime.parse_request(call.function.arguments, allowed_for_round)
                 if selected_steps:
@@ -1661,7 +1661,7 @@ async def chat(messages, tools, sctx, force: str | None = None) -> str:
         research_succeeded = False
         file_created = False
         executed_steps = 0
-        allowed_for_round = tool_runtime.available_names(round_tools[0]) if round_tools else set()
+        allowed_for_round = tool_runtime.available_names(tools[0]) if tools else set()
         for call in calls:
             steps, parse_error = tool_runtime.parse_request(call.function.arguments, allowed_for_round)
             if parse_error:
