@@ -590,7 +590,7 @@ def _retry_after_seconds(exc) -> float:
     return float(DEFAULT_RATE_LIMIT_COOLDOWN)
 
 
-log.info("loaded %d independent Groq organization pool(s); all healthy pools participate in load balancing", len(groq_clients))
+log.info("loaded %d independent Groq organization pool(s); %d reserved coordinator account(s)", len(groq_clients), min(GROQ_ORCHESTRATOR_KEY_COUNT, max(0, len(groq_clients) - 1)))
 
 
 def key_tag(i: int) -> str:
