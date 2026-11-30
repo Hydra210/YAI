@@ -72,5 +72,25 @@ class GroqOrganizationPoolTests(unittest.TestCase):
         self.assertEqual(snapshot["pools"][0]["status"], "cancelled")
 
 
+    def test_aggregate_capacity_includes_hidden_env_keys_without_listing_them(self):
+        async def scenario():
+            await groq_monitor.reserve_best(
+                [("env-org-secret", "groq key #1")], "test-model", 100
+            )
+            await groq_monitor.reserve_best(
+                [("saved-org-secret", "groq key #2")], "test-model", 100
+            )
+
+        asyncio.run(scenario())
+        snapshot = groq_monitor.snapshot(
+            allowed_labels={"groq key #2"},
+            aggregate_labels={"groq key #1", "groq key #2"},
+        )
+        self.assertEqual(len(snapshot["pools"]), 1)
+        self.assertEqual(snapshot["known_accounts"], 2)
+        self.assertEqual(snapshot["total_requests"], 2)
+        self.assertEqual(snapshot["combined_tpm_limit"], 2000)
+
+
 if __name__ == "__main__":
     unittest.main()
