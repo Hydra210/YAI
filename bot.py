@@ -604,6 +604,9 @@ async def _groq_create(i: int, *, model, messages, temperature=1.0, max_completi
         response = await raw.parse()
         groq_monitor.record_response(key, model, raw.headers, getattr(response, "usage", None), label)
         return response
+    except asyncio.CancelledError:
+        groq_monitor.release_reservation(key, label)
+        raise
     except Exception as error:
         groq_monitor.record_error(key, model, error, label)
         raise
