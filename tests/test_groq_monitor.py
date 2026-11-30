@@ -73,6 +73,7 @@ class GroqOrganizationPoolTests(unittest.TestCase):
 
 
     def test_unknown_provider_limits_show_safe_capacity_without_fake_usage(self):
+        groq_monitor.register_key("test-secret", "groq key #1")
         snapshot = groq_monitor.snapshot()
         self.assertEqual(snapshot["combined_tpm_limit"], 500)
         self.assertEqual(snapshot["combined_tpm_remaining"], 500)
