@@ -2,6 +2,7 @@ import unittest
 from types import SimpleNamespace
 
 import tool_runtime
+import llm_recovery
 
 
 def skill(name, description="does a thing", params=None, required=None):
@@ -74,6 +75,27 @@ class NativeToolRuntimeTests(unittest.TestCase):
         left = {"tool": "web_search", "arguments": {"query": "cats", "news": False}}
         right = {"tool": "web_search", "arguments": {"news": False, "query": "cats"}}
         self.assertEqual(tool_runtime.step_key(left), tool_runtime.step_key(right))
+
+
+class FailedGroqToolCallRecoveryTests(unittest.TestCase):
+    def test_extracts_rejected_direct_skill_call(self):
+        error = SimpleNamespace(body={
+            "error": {
+                "failed_generation": '{"name":"web_search","arguments":{"query":"Yuki","news":true}}'
+            }
+        })
+        self.assertEqual(
+            llm_recovery.failed_tool_call(error),
+            ("web_search", {"query": "Yuki", "news": True}),
+        )
+
+    def test_ignores_non_tool_or_malformed_generation(self):
+        error = SimpleNamespace(body={"error": {"failed_generation": "not json"}})
+        self.assertIsNone(llm_recovery.failed_tool_call(error))
+
+    def test_ignores_missing_tool_name(self):
+        error = SimpleNamespace(body={"error": {"failed_generation": '{"arguments":{}}'}})
+        self.assertIsNone(llm_recovery.failed_tool_call(error))
 
 
 if __name__ == "__main__":
