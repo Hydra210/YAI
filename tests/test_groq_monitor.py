@@ -60,5 +60,17 @@ class GroqOrganizationPoolTests(unittest.TestCase):
         self.assertEqual({pool["requests"] for pool in snapshot["pools"]}, {1})
 
 
+    def test_cancelled_request_releases_its_in_flight_slot(self):
+        async def scenario():
+            pools = [("org-one-secret", "groq org #1")]
+            await groq_monitor.reserve_best(pools, "test-model", 100)
+
+        asyncio.run(scenario())
+        groq_monitor.release_reservation("org-one-secret", "groq org #1")
+        snapshot = groq_monitor.snapshot()
+        self.assertEqual(snapshot["active_requests"], 0)
+        self.assertEqual(snapshot["pools"][0]["status"], "cancelled")
+
+
 if __name__ == "__main__":
     unittest.main()
