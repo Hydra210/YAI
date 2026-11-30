@@ -33,6 +33,7 @@ import llm_recovery
 import pacing
 import groq_monitor
 import groq_compaction
+import groq_orchestrator
 import safety
 import skills
 import tool_runtime
@@ -520,6 +521,9 @@ persona_store = PersonaStore()
 GROQ_KEYS = list(dict.fromkeys(
     k for k in re.split(r"[,\s]+", (os.getenv("GROQ_API_KEYS") or "") + "," + (os.getenv("GROQ_API_KEY") or "")) if k
 ))
+# Reserve the final N configured organizations for planning/synthesis, leaving
+# at least one organization available for parallel worker requests.
+GROQ_ORCHESTRATOR_KEY_COUNT = max(0, int(os.getenv("GROQ_ORCHESTRATOR_KEY_COUNT", "2")))
 KEY_SOURCES = ["env"] * len(GROQ_KEYS)  # parallel to GROQ_KEYS: "env" (an environment variable) or "saved" (added on the /keys page)
 # keys added on the /keys page are saved in Postgres (scope 0 = not a server) so they survive restarts and deploys
 for _k in (mem.fast_get(0, "groq_keys") or []):
@@ -589,6 +593,18 @@ def key_tag(i: int) -> str:
     return f"groq key #{i + 1}"
 
     
+def _groq_pool_indices(pool_role: str = "worker") -> list[int]:
+    """Return worker or coordinator account indices without exposing credentials."""
+    total = len(GROQ_KEYS)
+    reserved = min(GROQ_ORCHESTRATOR_KEY_COUNT, max(0, total - 1))
+    split = total - reserved
+    if pool_role == "coordinator" and reserved:
+        return list(range(split, total))
+    if pool_role == "all" or not reserved:
+        return list(range(total))
+    return list(range(split))
+
+
 async def _groq_create(i: int, *, model, messages, temperature=1.0, max_completion_tokens=1024, extra_body=None, reserved=False, **kwargs):
     """Call one selected Groq organization through provider telemetry."""
     key = GROQ_KEYS[i]
@@ -1187,8 +1203,24 @@ def _estimate_groq_tokens(messages, tools=None, max_tokens=0) -> int:
     return max(1, int(chars / 3.2) + images * 1200 + max(0, int(max_tokens)))
 
 
-async def llm_message(messages, *, temperature=1.0, max_tokens=1024, tools=None, tool_choice="auto", model=None, request_delay=0.0):
+async def llm_message(messages, *, temperature=1.0, max_tokens=1024, tools=None, tool_choice="auto", model=None, request_delay=0.0, _pool_role="worker", _skip_orchestration=False):
     use_model = model or MODEL
+    reserved_count = min(GROQ_ORCHESTRATOR_KEY_COUNT, max(0, len(GROQ_KEYS) - 1))
+    if (
+        not _skip_orchestration and _pool_role == "worker" and reserved_count
+        and groq_orchestrator.should_orchestrate(messages, tools)
+    ):
+        async def _orchestration_call(call_messages, *, max_tokens, pool_role):
+            return await llm_message(
+                call_messages, temperature=0.2 if pool_role == "coordinator" else temperature,
+                max_tokens=max_tokens, model=use_model, _pool_role=pool_role,
+                _skip_orchestration=True,
+            )
+        distributed = await groq_orchestrator.run_distributed(
+            messages, max_tokens=max_tokens, call_model=_orchestration_call
+        )
+        if distributed is not None:
+            return distributed
     # Ordinary conversation doesn't need deep reasoning; reserve medium effort for tool work.
     extra = {"reasoning_effort": "low" if not tools else "medium"} if use_model.startswith("openai/gpt-oss") else {}
     kwargs = {"tools": tools, "tool_choice": tool_choice} if tools else {}
@@ -1202,14 +1234,20 @@ async def llm_message(messages, *, temperature=1.0, max_tokens=1024, tools=None,
     # Skip organizations already known to be invalid, restricted, or cooling down.
     now = time.time()
     eligible = []
-    for i in range(len(groq_clients)):
+    for i in _groq_pool_indices(_pool_role):
         state, until = _key_health(GROQ_KEYS[i])
         if state in {"invalid", "restricted"} or until > now:
             continue
         eligible.append(i)
+    if not eligible and _pool_role == "coordinator":
+        log.warning("reserved coordinator pool has no healthy accounts; temporarily borrowing the worker pool")
+        for i in _groq_pool_indices("worker"):
+            state, until = _key_health(GROQ_KEYS[i])
+            if state not in {"invalid", "restricted"} and until <= now:
+                eligible.append(i)
     if not eligible:
         disabled = sum(1 for key in GROQ_KEYS if _key_health(key)[0] in {"invalid", "restricted"})
-        raise RuntimeError(f"no Groq keys currently available ({disabled} invalid/restricted; others may be cooling down)")
+        raise RuntimeError(f"no Groq keys currently available for {_pool_role} pool ({disabled} invalid/restricted; others may be cooling down)")
 
     # Compact only beyond the largest single-organization TPM ceiling among healthy pools.
     # Capacity across organizations is pooled for separate requests, not one completion.
@@ -1240,8 +1278,8 @@ async def llm_message(messages, *, temperature=1.0, max_tokens=1024, tools=None,
     # Keep every healthy organization in the pool. reserve_best chooses by live
     # headroom and in-flight load; there is no key-rotation cursor.
     attempts = len(eligible)
-    log.info("Groq super-smelter: %d healthy organizations in the active pool (%d configured)",
-             attempts, len(groq_clients))
+    log.info("Groq super-smelter: %d healthy organizations in the %s pool (%d configured; %d reserved coordinator account(s))",
+             attempts, _pool_role, len(groq_clients), reserved_count)
     remaining = list(eligible)
     for attempt in range(attempts):
         candidate_pools = [(GROQ_KEYS[index], key_tag(index)) for index in remaining]
