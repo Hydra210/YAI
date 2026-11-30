@@ -403,6 +403,19 @@ def snapshot(
         if allowed_labels is not None and state.get("label") not in allowed_labels:
             continue
         seen = state.get("last_seen", 0.0)
+        pool_limit = int(state.get("token_limit") or (_FALLBACK_TPM * _TPM_UTILIZATION))
+        pool_remaining = state.get("tokens_remaining")
+        if pool_remaining is None:
+            token_rate = max(1.0, (_FALLBACK_TPM * _TPM_UTILIZATION) / 60.0)
+            queued_tokens = max(0.0, state.get("next_token_at", 0.0) - now) * token_rate
+            pool_remaining = max(0.0, (_FALLBACK_TPM * _TPM_UTILIZATION) - queued_tokens)
+        else:
+            elapsed = max(0.0, now - state.get("tokens_updated", now))
+            reset_s = state.get("tokens_reset_s")
+            if reset_s is not None and elapsed >= reset_s:
+                pool_remaining = float(pool_limit)
+            else:
+                pool_remaining = min(float(pool_limit), max(0.0, float(pool_remaining)) + elapsed * pool_limit / 60.0)
         pools.append({
             "id": ident,
             "label": state.get("label") or f"account {ident[:6]}",
@@ -412,8 +425,9 @@ def snapshot(
             "tokens": int(state.get("total_tokens", 0)),
             "model": state.get("last_model"),
             "last_seen_seconds": round(max(0.0, now - seen), 1) if seen else None,
-            "tpm_limit": state.get("token_limit"),
-            "tpm_remaining": state.get("tokens_remaining"),
+            "tpm_limit": pool_limit,
+            "tpm_remaining": int(round(pool_remaining)),
+            "tpm_used": max(0, int(round(pool_limit - pool_remaining))),
             "rpd_limit": state.get("request_limit"),
             "rpd_remaining": state.get("requests_remaining"),
             "rpm_window": len(state.get("requests", ())),
@@ -438,7 +452,8 @@ def snapshot(
     for state in capacity_states:
         limit = state.get("token_limit")
         if not limit:
-            limit = _FALLBACK_TPM
+            # Show the conservative usable budget until Groq supplies exact headers.
+            limit = _FALLBACK_TPM * _TPM_UTILIZATION
             capacity_estimated = True
         combined_tpm_limit += int(limit)
 
