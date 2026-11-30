@@ -66,7 +66,12 @@
       metric('COMBINED TPM USED', fmt(data.combined_tpm_used), 'Estimated usage in the current minute window'),
       metric('ACTIVE INFERENCES', fmt(activeCount), activeCount ? 'Requests currently in flight' : 'No requests running right now'),
       metric('TOTAL REQUESTS', fmt(data.total_requests), 'Across every configured organization'),
-      metric('TOKENS USED', fmt(data.total_tokens), 'Actual usage across every configured organization')
+      metric('TOKENS USED', fmt(data.total_tokens), 'Actual usage across every configured organization'),
+      metric('ORCHESTRATOR', data.orchestration && data.orchestration.enabled
+        ? fmt(data.orchestration.healthy_coordinators) + ' / ' + fmt(data.orchestration.coordinator_accounts)
+        : 'OFF', data.orchestration
+          ? fmt(data.orchestration.healthy_workers) + ' / ' + fmt(data.orchestration.worker_accounts) + ' healthy worker organizations'
+          : 'Coordinator pool status unavailable')
     );
     page.append(metrics);
     const sectionHead = node('div', 'ops-section-head');
