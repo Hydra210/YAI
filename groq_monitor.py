@@ -74,6 +74,137 @@ def _emit(level: str, event: str, **fields) -> None:
     getattr(log, level)("%s", json.dumps(payload, separators=(",", ":"), sort_keys=True))
 
 
+def max_request_budget(keys) -> int:
+    """Return the largest safe single-request budget across the supplied organizations.
+
+    This is a per-organization ceiling, not a combined pool ceiling: one completion
+    still runs through one Groq organization.
+    """
+    budgets = []
+    for key in keys:
+        state = _state(key)
+        limit = state.get("token_limit")
+        budgets.append(int(limit) if limit else int(_FALLBACK_TPM * _TPM_UTILIZATION))
+    return max(budgets, default=int(_FALLBACK_TPM * _TPM_UTILIZATION))
+
+
+async def reserve_best(keys, model: str, estimated_tokens: int) -> int:
+    """Atomically reserve the healthiest available organization with the most headroom.
+
+    keys is an ordered sequence of (API key, safe display label) pairs. The
+    order is only a tie-breaker; capacity and in-flight load drive selection.
+    Returns the selected position in keys and waits only when every pool is
+    temporarily saturated.
+    """
+    if not keys:
+        raise RuntimeError("no Groq organizations are available")
+    estimate = max(1, int(estimated_tokens))
+
+    while True:
+        waits = []
+        candidates = []
+        impossible = 0
+        async with _LOCK:
+            now = time.monotonic()
+            for index, (key, label) in enumerate(keys):
+                state = _state(key)
+                state["label"] = str(label)[:40]
+                window = state["requests"]
+                while window and now - window[0] >= 60:
+                    window.popleft()
+
+                wait_for = 0.0
+                if _CONFIGURED_RPM and len(window) >= _CONFIGURED_RPM:
+                    wait_for = max(wait_for, 60 - (now - window[0]))
+
+                remaining = state["tokens_remaining"]
+                limit = state["token_limit"]
+                reset_s = state["tokens_reset_s"]
+                current_remaining = None
+                if remaining is not None:
+                    elapsed = max(0.0, now - state["tokens_updated"])
+                    current_remaining = max(0.0, float(remaining))
+                    if reset_s is not None and elapsed >= reset_s:
+                        current_remaining = float(limit or current_remaining)
+                        state["tokens_reset_s"] = None
+                    elif limit:
+                        refill = max(1.0, float(limit) / 60.0) * elapsed
+                        current_remaining = min(float(limit), current_remaining + refill)
+                    if limit and estimate > limit:
+                        impossible += 1
+                        continue
+                    if estimate > current_remaining:
+                        if reset_s is not None and elapsed < reset_s:
+                            wait_for = max(wait_for, max(0.25, reset_s - elapsed))
+                        elif limit:
+                            refill_rate = max(1.0, float(limit) / 60.0)
+                            wait_for = max(wait_for, (estimate - current_remaining) / refill_rate)
+                        else:
+                            wait_for = max(wait_for, 1.0)
+                else:
+                    fallback_capacity = _FALLBACK_TPM * _TPM_UTILIZATION
+                    if estimate > fallback_capacity:
+                        impossible += 1
+                        continue
+                    if state["next_token_at"] > now:
+                        wait_for = max(wait_for, state["next_token_at"] - now)
+
+                daily_remaining = state["requests_remaining"]
+                daily_reset = state["requests_reset_s"]
+                if daily_remaining is not None and daily_remaining <= 0:
+                    daily_elapsed = max(0.0, now - state["requests_updated"])
+                    if daily_reset is not None and daily_elapsed >= daily_reset:
+                        state["requests_remaining"] = state["request_limit"]
+                        state["requests_updated"] = now
+                        state["requests_reset_s"] = None
+                    else:
+                        wait_for = max(wait_for, max(0.25, (daily_reset - daily_elapsed) if daily_reset is not None else 60.0))
+
+                if wait_for > 0:
+                    waits.append(wait_for)
+                    continue
+
+                if current_remaining is None:
+                    headroom = 1.0
+                else:
+                    headroom = current_remaining / max(1.0, float(limit or current_remaining))
+                score = headroom - (state["in_flight"] * 0.35) - (len(window) * 0.01)
+                candidates.append((score, index, state, current_remaining, now))
+
+            if candidates:
+                _, index, state, current_remaining, now = max(candidates, key=lambda item: item[0])
+                key, label = keys[index]
+                state["requests"].append(now)
+                state["in_flight"] += 1
+                state["total_requests"] += 1
+                state["last_status"] = "in_flight"
+                state["last_model"] = model
+                state["last_seen"] = now
+                if state["requests_remaining"] is not None:
+                    state["requests_remaining"] = max(0, state["requests_remaining"] - 1)
+                if current_remaining is not None:
+                    state["tokens_remaining"] = max(0.0, current_remaining - estimate)
+                    state["tokens_updated"] = now
+                else:
+                    token_rate = max(1.0, (_FALLBACK_TPM * _TPM_UTILIZATION) / 60.0)
+                    state["next_token_at"] = max(now, state["next_token_at"]) + (estimate / token_rate)
+                _emit("info", "organization_reserved", key=label, account_pool=_key_id(key),
+                      model=model, estimated_tokens=estimate, in_flight=state["in_flight"],
+                      selection="capacity_aware_load_balance")
+                return index
+
+            if impossible == len(keys):
+                raise ValueError(
+                    f"request estimate ({estimate} tokens) exceeds the safe TPM capacity "
+                    "of every configured Groq organization"
+                )
+            wait_for = min(waits) if waits else 1.0
+
+        _emit("info", "pool_wait", organizations=len(keys), estimated_tokens=estimate,
+              wait_seconds=round(wait_for, 3))
+        await asyncio.sleep(min(max(wait_for, 0.1), 60))
+
+
 async def before_request(key: str, model: str, estimated_tokens: int, key_label: str) -> float:
     """Wait for this key's known provider quota to permit the predicted request."""
     started = time.monotonic()
@@ -238,14 +369,29 @@ def record_error(key: str, model: str, error, key_label: str) -> None:
           retry_after=(_duration(headers.get("retry-after")) if hasattr(headers, "get") else None))
 
 
+def release_reservation(key: str, key_label: str) -> None:
+    """Release an in-flight slot when a request task is cancelled.
+
+    Token reservations are intentionally not refunded because the provider may
+    already have received part or all of the cancelled request.
+    """
+    state = _state(key)
+    state["label"] = str(key_label)[:40]
+    state["in_flight"] = max(0, state.get("in_flight", 0) - 1)
+    state["last_status"] = "active" if state["in_flight"] else "cancelled"
+    state["last_seen"] = time.monotonic()
+    _emit("warning", "request_cancelled", key=key_label, account_pool=_key_id(key),
+          in_flight=state["in_flight"])
+
+
 def register_key(key: str, key_label: str) -> None:
     """Register a configured account without exposing its credential."""
     state = _state(key)
     state["label"] = str(key_label)[:40]
 
 
-def snapshot(allowed_labels: set[str] | None = None) -> dict:
-    """Return secret-free telemetry, optionally restricted to dashboard-saved keys."""
+def snapshot(allowed_labels: set[str] | None = None, aggregate_labels: set[str] | None = None) -> dict:
+    """Return secret-free per-visible-key telemetry and aggregate pool capacity."""
     now = time.monotonic()
     pools = []
     events = []
@@ -273,14 +419,48 @@ def snapshot(allowed_labels: set[str] | None = None) -> dict:
             event for event in state.get("events", ())
             if allowed_labels is None or event.get("key") in allowed_labels
         )
+
+    capacity_states = [
+        state for state in _STATES.values()
+        if aggregate_labels is None or state.get("label") in aggregate_labels
+    ]
+    combined_tpm_limit = 0
+    combined_tpm_remaining = 0.0
+    capacity_estimated = False
+    for state in capacity_states:
+        limit = state.get("token_limit")
+        if not limit:
+            limit = _FALLBACK_TPM
+            capacity_estimated = True
+        combined_tpm_limit += int(limit)
+
+        remaining = state.get("tokens_remaining")
+        if remaining is None:
+            capacity_estimated = True
+            safe_capacity = _FALLBACK_TPM * _TPM_UTILIZATION
+            token_rate = max(1.0, safe_capacity / 60.0)
+            queued_tokens = max(0.0, state.get("next_token_at", 0.0) - now) * token_rate
+            remaining = max(0.0, safe_capacity - queued_tokens)
+        else:
+            elapsed = max(0.0, now - state.get("tokens_updated", now))
+            reset_s = state.get("tokens_reset_s")
+            if reset_s is not None and elapsed >= reset_s:
+                remaining = float(limit)
+            elif limit:
+                remaining = min(float(limit), max(0.0, float(remaining)) + elapsed * float(limit) / 60.0)
+        combined_tpm_remaining += max(0.0, float(remaining))
+
     pools.sort(key=lambda item: (item["status"] != "in_flight", item["label"]))
     events.sort(key=lambda item: item.get("at", 0), reverse=True)
     return {
         "pools": pools,
         "events": events[:100],
-        "active_requests": sum(item["in_flight"] for item in pools),
-        "known_accounts": len(pools),
-        "total_requests": sum(item["requests"] for item in pools),
-        "total_tokens": sum(item["tokens"] for item in pools),
+        "active_requests": sum(int(state.get("in_flight", 0)) for state in capacity_states),
+        "known_accounts": len(capacity_states),
+        "total_requests": sum(int(state.get("total_requests", 0)) for state in capacity_states),
+        "total_tokens": sum(int(state.get("total_tokens", 0)) for state in capacity_states),
+        "combined_tpm_limit": combined_tpm_limit,
+        "combined_tpm_remaining": int(round(combined_tpm_remaining)),
+        "combined_tpm_estimated": capacity_estimated,
         "generated_at": time.time(),
     }

@@ -665,14 +665,25 @@ class _Dashboard:
         sources = getattr(self.context, "KEY_SOURCES", ())
         key_tag = getattr(self.context, "key_tag", None)
         saved_labels = set()
+        active_labels = set()
+        key_health = getattr(self.context, "_key_health", None)
         for index, (key, source) in enumerate(zip(keys, sources)):
-            if source != "saved" or not isinstance(key, str) or not key:
+            if not isinstance(key, str) or not key:
                 continue
             label = key_tag(index) if callable(key_tag) else f"groq key #{index + 1}"
-            saved_labels.add(label)
+            # Register every configured organization for aggregate capacity, but
+            # only expose individually saved keys in the account-card grid.
             groq_monitor.register_key(key, label)
+            if source == "saved":
+                saved_labels.add(label)
+            status, until = key_health(key) if callable(key_health) else ("unknown", 0.0)
+            if status not in {"invalid", "restricted"} and until <= time.time():
+                active_labels.add(label)
         self._still_valid(token, session)
-        return web.json_response(groq_monitor.snapshot(allowed_labels=saved_labels))
+        return web.json_response(groq_monitor.snapshot(
+            allowed_labels=saved_labels,
+            aggregate_labels=active_labels,
+        ))
 
     async def guilds(self, request):
         session, ids = await self._identity_and_guilds(request)
