@@ -602,12 +602,12 @@ def _groq_pool_indices(pool_role: str = "worker") -> list[int]:
     """Return worker or coordinator account indices without exposing credentials."""
     total = len(GROQ_KEYS)
     reserved = min(GROQ_ORCHESTRATOR_KEY_COUNT, max(0, total - 1))
-    split = total - reserved
+    split = reserved
     if pool_role == "coordinator" and reserved:
-        return list(range(split, total))
+        return list(range(0, split))
     if pool_role == "all" or not reserved:
         return list(range(total))
-    return list(range(split))
+    return list(range(split, total))
 
 
 async def _groq_create(i: int, *, model, messages, temperature=1.0, max_completion_tokens=1024, extra_body=None, reserved=False, **kwargs):
