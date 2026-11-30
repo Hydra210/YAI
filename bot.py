@@ -33,6 +33,7 @@ import pacing
 import groq_monitor
 import safety
 import skills
+import tool_runtime
 import slang
 from memory import Memory
 from moderation import TIER_LABEL, Mod
@@ -1576,7 +1577,7 @@ async def chat(messages, tools, sctx, force: str | None = None) -> str:
     file_requested = bool(FILE_OUTPUT_INTENT.search(getattr(sctx, "user_text", "") or ""))
     file_creation_pending = False
     file_creation_forced = False
-    log.info("tool_trace=%s start available_tools=%d forced_tool=%s", trace_id, len(tools), force or "none")
+    log.info("tool_trace=%s start available_tools=%d forced_tool=%s", trace_id, len(tool_runtime.available_names(tools[0])) if tools else 0, force or "none")
     for round_no in range(MAX_TOOL_ROUNDS + 1):
         last = round_no == MAX_TOOL_ROUNDS
         research_limit_reached = research_rounds >= MAX_RESEARCH_ROUNDS
@@ -1587,20 +1588,20 @@ async def chat(messages, tools, sctx, force: str | None = None) -> str:
             log.info("research round limit reached (%d); requesting final answer", MAX_RESEARCH_ROUNDS)
         forced_name = None
         if file_creation_forced:
-            only = [tool for tool in tools if tool["function"]["name"] == "create_text_file"]
-            if only:
-                round_tools = only
-                choice = {"type": "function", "function": {"name": "create_text_file"}}
+            only_skill = skills.SKILLS.get("create_text_file")
+            if only_skill and tools and "create_text_file" in tool_runtime.available_names(tools[0]):
+                round_tools = [tool_runtime.schema([only_skill])]
+                choice = {"type": "function", "function": {"name": tool_runtime.TOOL_NAME}}
                 forced_name = "create_text_file"
                 file_creation_forced = False
-                log.info("tool_trace=%s forcing create_text_file after successful research", trace_id)
+                log.info("tool_trace=%s forcing create_text_file through native runtime", trace_id)
         if force and round_no == 0 and not forced_name:
-            only = [tool for tool in tools if tool["function"]["name"] == force]
-            if only:
-                round_tools = only
-                choice = {"type": "function", "function": {"name": force}}
+            forced_skill_def = skills.SKILLS.get(force)
+            if forced_skill_def and tools and force in tool_runtime.available_names(tools[0]):
+                round_tools = [tool_runtime.schema([forced_skill_def])]
+                choice = {"type": "function", "function": {"name": tool_runtime.TOOL_NAME}}
                 forced_name = force
-                log.info("forcing skill %s", force)
+                log.info("forcing skill %s through native runtime", force)
 
         log.info("tool_trace=%s round=%d request tools=%d forced=%s choice=%s",
                  trace_id, round_no + 1, len(round_tools), forced_name or "none",
@@ -1609,9 +1610,16 @@ async def chat(messages, tools, sctx, force: str | None = None) -> str:
                                    request_delay, all_tools=tools)
         calls = getattr(msg, "tool_calls", None)
         if calls:
+            selected_names = []
+            allowed_for_round = tool_runtime.available_names(round_tools[0]) if round_tools else set()
+            for call in calls:
+                selected_steps, _ = tool_runtime.parse_request(call.function.arguments, allowed_for_round)
+                if selected_steps:
+                    selected_names.extend(step["tool"] for step in selected_steps)
+                else:
+                    selected_names.append(tool_runtime.TOOL_NAME)
             log.info("tool_trace=%s round=%d model_selected=%s",
-                     trace_id, round_no + 1,
-                     ",".join(call.function.name for call in calls))
+                     trace_id, round_no + 1, ",".join(selected_names))
         else:
             log.info("tool_trace=%s round=%d model_selected=NO_TOOL_CALL content_present=%s",
                      trace_id, round_no + 1, bool((msg.content or "").strip()))
@@ -1649,45 +1657,54 @@ async def chat(messages, tools, sctx, force: str | None = None) -> str:
                 for call in calls
             ],
         })
-        this_round_researched = any(call.function.name in RESEARCH_SKILL_NAMES for call in calls)
+        this_round_researched = False
         research_succeeded = False
         file_created = False
-        for index, call in enumerate(calls):
-            parsed_args, _why = llm_recovery.parse_tool_args(call.function.arguments)
-            if parsed_args is not None:
-                args_key = json.dumps(parsed_args, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+        executed_steps = 0
+        allowed_for_round = tool_runtime.available_names(round_tools[0]) if round_tools else set()
+        for call in calls:
+            steps, parse_error = tool_runtime.parse_request(call.function.arguments, allowed_for_round)
+            if parse_error:
+                result = parse_error
             else:
-                args_key = call.function.arguments or ""
-            call_key = (call.function.name, args_key)
-            if index >= MAX_CALLS_PER_ROUND:
-                result = "skipped, too many tool calls at once"
-            elif call_key in seen_tool_calls:
-                result = "skipped, this exact tool call was already run earlier in this reply; use the existing result or try a meaningfully different query"
-                log.info("skipping repeated tool call %s(%s)", call.function.name,
-                         (call.function.arguments or "")[:120])
-            else:
-                seen_tool_calls.add(call_key)
-                started_at = time.monotonic()
-                arg_keys = ",".join(sorted(parsed_args)) if isinstance(parsed_args, dict) else "unparsed"
-                log.info("tool_trace=%s tool_start name=%s arg_fields=%s",
-                         trace_id, call.function.name, arg_keys or "none")
-                result = await skills.call_skill(sctx, call.function.name, call.function.arguments)
-                elapsed_ms = round((time.monotonic() - started_at) * 1000)
-                result_text = str(result)
-                if call.function.name in RESEARCH_SKILL_NAMES and result_text and not result_text.startswith(
-                    ("every search source failed", "couldn't open", "the person's web-search limit")
-                ):
-                    research_succeeded = True
-                if call.function.name == "create_text_file" and result_text.startswith("created "):
-                    file_created = True
-                if result_text.startswith("created ") or "attached to the reply" in result_text:
-                    outcome = "success"
-                elif result_text.startswith(("bad arguments:", "skill failed", "that took too long", "there is no skill")):
-                    outcome = "failure"
-                else:
-                    outcome = "returned"
-                log.info("tool_trace=%s tool_finish name=%s outcome=%s elapsed_ms=%d",
-                         trace_id, call.function.name, outcome, elapsed_ms)
+                step_results = []
+                for step in steps:
+                    name = step["tool"]
+                    args_key = json.dumps(step["arguments"], sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+                    call_key = (name, args_key)
+                    this_round_researched = this_round_researched or name in RESEARCH_SKILL_NAMES
+                    if executed_steps >= MAX_CALLS_PER_ROUND:
+                        step_results.append(f"{name}: skipped, too many tool operations in one round")
+                        continue
+                    if call_key in seen_tool_calls:
+                        step_results.append(f"{name}: skipped, this exact operation already ran earlier in this reply")
+                        log.info("skipping repeated native tool %s(%s)", name, args_key[:120])
+                        continue
+                    seen_tool_calls.add(call_key)
+                    executed_steps += 1
+                    started_at = time.monotonic()
+                    arg_keys = ",".join(sorted(step["arguments"])) or "none"
+                    log.info("tool_trace=%s tool_start name=%s arg_fields=%s",
+                             trace_id, name, arg_keys)
+                    result_text = await skills.call_skill(sctx, name, tool_runtime.arguments_json(step))
+                    elapsed_ms = round((time.monotonic() - started_at) * 1000)
+                    result_text = str(result_text)
+                    if name in RESEARCH_SKILL_NAMES and result_text and not result_text.startswith(
+                        ("every search source failed", "couldn't open", "the person's web-search limit")
+                    ):
+                        research_succeeded = True
+                    if name == "create_text_file" and result_text.startswith("created "):
+                        file_created = True
+                    if result_text.startswith(("created ", "attached to the reply")):
+                        outcome = "success"
+                    elif result_text.startswith(("bad arguments:", "skill failed", "that took too long", "there is no skill")):
+                        outcome = "failure"
+                    else:
+                        outcome = "returned"
+                    log.info("tool_trace=%s tool_finish name=%s outcome=%s elapsed_ms=%d",
+                             trace_id, name, outcome, elapsed_ms)
+                    step_results.append(f"{name}: {result_text}")
+                result = "\n".join(step_results)[:7000] or "no tool operations were executed"
             messages.append({"role": "tool", "tool_call_id": call.id, "content": result})
 
         if this_round_researched:
@@ -1701,8 +1718,7 @@ async def chat(messages, tools, sctx, force: str | None = None) -> str:
                      research_rounds, MAX_RESEARCH_ROUNDS, RESEARCH_REQUEST_DELAY_SECONDS)
         if sctx.expand_tools:
             sctx.expand_tools = False
-            have = {tool["function"]["name"] for tool in tools}
-            tools.extend(skills.schema(skill) for skill in skills.usable_skills(sctx) if skill.name not in have)
+            tools[:] = [tool_runtime.schema(skills.usable_skills(sctx))]
     return ""
 
 
@@ -1999,7 +2015,8 @@ async def ask_yuki(scope, channel_key, msg_id, user_id, author_name, text, menti
     tools = []
     if sctx is not None and not unprompted:
         try:
-            tools = [skills.schema(sk) for sk in skills.select_skills(text, sctx)]
+            selected_skills = skills.select_skills(text, sctx)
+            tools = [tool_runtime.schema(selected_skills)] if selected_skills else []
         except Exception:
             log.exception("skill selection failed, continuing without tools")
 
