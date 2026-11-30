@@ -36,23 +36,26 @@ def _copy_messages(messages):
     return [json.loads(json.dumps(message, ensure_ascii=False, default=str)) for message in messages]
 
 
-def _drop_oldest_unit(items, system_index):
-    """Drop a complete oldest message/tool-result unit without touching the newest turn."""
+def _drop_oldest_unit(items, system_index, protected_start):
+    """Drop an old message and its tool results, never crossing the latest user turn."""
     start = system_index + 1
-    if start >= len(items) - 1:
-        return False
+    if start >= protected_start:
+        return protected_start, False
     first = items[start]
     role = first.get("role")
     if role == "tool":
-        while start < len(items) - 1 and items[start].get("role") == "tool":
+        while start < protected_start and items[start].get("role") == "tool":
             items.pop(start)
-        return True
+            protected_start -= 1
+        return protected_start, True
     has_tool_calls = bool(first.get("tool_calls"))
     items.pop(start)
+    protected_start -= 1
     if has_tool_calls:
-        while start < len(items) - 1 and items[start].get("role") == "tool":
+        while start < protected_start and items[start].get("role") == "tool":
             items.pop(start)
-    return True
+            protected_start -= 1
+    return protected_start, True
 
 
 def _shorten_tool_results(items, target_chars=1800):
@@ -80,8 +83,10 @@ def compact_messages(messages, tools=None, output_tokens=0, budget=6500):
         return items, estimate_tokens(items, tools, output_tokens)
 
     system_index = 0 if items and items[0].get("role") == "system" else -1
+    latest_user = max((i for i, message in enumerate(items) if message.get("role") == "user"), default=len(items) - 1)
     while estimate_tokens(items, tools, output_tokens) > budget:
-        if not _drop_oldest_unit(items, system_index):
+        latest_user, dropped = _drop_oldest_unit(items, system_index, latest_user)
+        if not dropped:
             break
 
     if estimate_tokens(items, tools, output_tokens) > budget:
