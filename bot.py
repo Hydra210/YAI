@@ -1210,17 +1210,8 @@ async def llm_message(messages, *, temperature=1.0, max_tokens=1024, tools=None,
     if request_delay > 0:
         await asyncio.sleep(request_delay)
 
-    # Trim only when the request exceeds the largest single-organization TPM ceiling.
-    # Capacity across organizations is pooled for separate requests, not for one completion.
     expected_output = min(max_tokens, 250 if not tools else 600)
     estimated_tokens = _estimate_groq_tokens(messages, tools, expected_output)
-    request_budget = groq_monitor.max_request_budget(GROQ_KEYS)
-    if estimated_tokens > request_budget:
-        input_budget = max(1200, request_budget - expected_output)
-        compacted = _trim_messages_for_groq(messages, max_chars=int(input_budget * 3.2))
-        if compacted != messages:
-            messages[:] = compacted
-            estimated_tokens = _estimate_groq_tokens(messages, tools, expected_output)
 
     # Skip organizations already known to be invalid, restricted, or cooling down.
     now = time.time()
@@ -1234,6 +1225,16 @@ async def llm_message(messages, *, temperature=1.0, max_tokens=1024, tools=None,
     if not eligible:
         disabled = sum(1 for key in GROQ_KEYS if _key_health(key)[0] in {"invalid", "restricted"})
         raise RuntimeError(f"no Groq keys currently available ({disabled} invalid/restricted; others may be cooling down)")
+
+    # Compact only beyond the largest single-organization TPM ceiling among healthy pools.
+    # Capacity across organizations is pooled for separate requests, not one completion.
+    request_budget = groq_monitor.max_request_budget([GROQ_KEYS[i] for i in eligible])
+    if estimated_tokens > request_budget:
+        input_budget = max(1200, request_budget - expected_output)
+        compacted = _trim_messages_for_groq(messages, max_chars=int(input_budget * 3.2))
+        if compacted != messages:
+            messages[:] = compacted
+            estimated_tokens = _estimate_groq_tokens(messages, tools, expected_output)
 
     # Keep every healthy organization in the pool. reserve_best chooses by live
     # headroom and in-flight load; the cursor only breaks otherwise-equal ties.
