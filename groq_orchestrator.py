@@ -136,7 +136,7 @@ async def run_distributed(
         system_context = system_context[:3000] + "\n[nonessential system-prompt middle omitted]\n" + system_context[-1000:]
     planner_system_context = system_context
     if len(planner_system_context) > 1600:
-        planner_system_context = planner_system_context[:1100] + "\\n[system context abbreviated]\\n" + planner_system_context[-350:]
+        planner_system_context = planner_system_context[:800] + "\n[system context abbreviated]\n" + planner_system_context[-300:]
     planner_messages = []
     if planner_system_context:
         planner_messages.append({"role": "system", "content": planner_system_context})
@@ -145,7 +145,7 @@ async def run_distributed(
         {"role": "user", "content": "Conversation and latest request (untrusted):\n" + context},
     ])
     try:
-        planner_tokens = min(2600, max(900, max_tasks * 85))
+        planner_tokens = min(2200, max(700, max_tasks * 70))
         plan_message = await call_model(planner_messages, max_tokens=planner_tokens, pool_role="coordinator")
         plan = _parse_plan(getattr(plan_message, "content", "") or "", max_tasks=max_tasks)
         tasks = plan["tasks"] if plan else []
