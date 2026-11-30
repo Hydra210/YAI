@@ -369,6 +369,21 @@ def record_error(key: str, model: str, error, key_label: str) -> None:
           retry_after=(_duration(headers.get("retry-after")) if hasattr(headers, "get") else None))
 
 
+def release_reservation(key: str, key_label: str) -> None:
+    """Release an in-flight slot when a request task is cancelled.
+
+    Token reservations are intentionally not refunded because the provider may
+    already have received part or all of the cancelled request.
+    """
+    state = _state(key)
+    state["label"] = str(key_label)[:40]
+    state["in_flight"] = max(0, state.get("in_flight", 0) - 1)
+    state["last_status"] = "active" if state["in_flight"] else "cancelled"
+    state["last_seen"] = time.monotonic()
+    _emit("warning", "request_cancelled", key=key_label, account_pool=_key_id(key),
+          in_flight=state["in_flight"])
+
+
 def register_key(key: str, key_label: str) -> None:
     """Register a configured account without exposing its credential."""
     state = _state(key)
