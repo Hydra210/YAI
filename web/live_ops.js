@@ -61,11 +61,12 @@
     const combinedDetail = fmt(data.combined_tpm_limit) + ' TPM across ' + fmt(data.known_accounts) +
       ' healthy organizations' + (data.combined_tpm_estimated ? ' · includes estimates' : '');
     metrics.append(
-      metric('HEALTHY ORGS', fmt(data.known_accounts), 'Independent Groq quota pools'),
+      metric('HEALTHY ORGS', fmt(data.known_accounts), fmt(data.usage_accounts) + ' configured organizations tracked'),
       metric('COMBINED TPM LEFT', fmt(data.combined_tpm_remaining), combinedDetail),
+      metric('COMBINED TPM USED', fmt(data.combined_tpm_used), 'Estimated usage in the current minute window'),
       metric('ACTIVE INFERENCES', fmt(activeCount), activeCount ? 'Requests currently in flight' : 'No requests running right now'),
-      metric('TOTAL REQUESTS', fmt(data.total_requests), 'Across the active organization pool'),
-      metric('TOKENS USED', fmt(data.total_tokens), 'Actual usage reported by Groq')
+      metric('TOTAL REQUESTS', fmt(data.total_requests), 'Across every configured organization'),
+      metric('TOKENS USED', fmt(data.total_tokens), 'Actual usage across every configured organization')
     );
     page.append(metrics);
     const sectionHead = node('div', 'ops-section-head');
