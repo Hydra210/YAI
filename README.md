@@ -286,6 +286,9 @@ Adding keys only works on Render's own web server (`bot.py`), not on the Vercel 
 | `DISCORD_CLIENT_SECRET` | for dashboard | OAuth2 client secret; keep private |
 | `DISCORD_REDIRECT_URI` | for dashboard | Exactly registered callback URL, ending in `/dashboard/callback` |
 | `GROQ_API_KEYS` | yes | One or more Groq keys from separate organizations, comma separated: `gsk_key1,gsk_key2,gsk_key3`. Yuki load-balances requests across every healthy organization using independent TPM/RPM reservations, with automatic cooldown and failover. A single `GROQ_API_KEY` also works. |
+| `GROQ_ORCHESTRATOR_KEY_COUNT` | no | Number of final configured organizations reserved for Yuki's internal planner and final response coordinator (default `2`; set `1` for one coordinator organization or `0` to disable orchestration). At least one organization remains in the worker pool. |
+| `GROQ_ORCHESTRATOR_MAX_TASKS` | no | Maximum independent subtasks dispatched concurrently (default `4`, maximum `6`). |
+| `GROQ_ORCHESTRATOR_MIN_CHARS` | no | Minimum latest-user-message length before a request is considered for decomposition (default `850`). |
 | `GROQ_MODEL` | no | Groq model name (default `openai/gpt-oss-120b`) |
 | `DATABASE_URL` | **yes** | Postgres connection string. All memory lives here (see Postgres setup). |
 | `DB_POOL_MAX` | no | Max database connections (default `5`) |
