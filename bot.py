@@ -589,12 +589,13 @@ def key_tag(i: int) -> str:
     return f"groq key #{i + 1}"
 
     
-async def _groq_create(i: int, *, model, messages, temperature=1.0, max_completion_tokens=1024, extra_body=None, **kwargs):
-    """Call Groq through provider telemetry; this middleware is never exposed to the model."""
+async def _groq_create(i: int, *, model, messages, temperature=1.0, max_completion_tokens=1024, extra_body=None, reserved=False, **kwargs):
+    """Call one selected Groq organization through provider telemetry."""
     key = GROQ_KEYS[i]
     label = key_tag(i)
     estimate = _estimate_groq_tokens(messages, kwargs.get("tools"), max_completion_tokens)
-    await groq_monitor.before_request(key, model, estimate, label)
+    if not reserved:
+        await groq_monitor.before_request(key, model, estimate, label)
     try:
         raw = await groq_clients[i].chat.completions.with_raw_response.create(
             model=model, messages=messages, temperature=temperature,
@@ -1158,12 +1159,9 @@ def _trim_messages_for_groq(messages, max_chars=15000):
     return items
 
 
-# Adaptive Groq token pacing. API keys in one organization share the same TPM pool.
-GROQ_TPM_LIMIT = max(1000, int(os.getenv("GROQ_TPM_LIMIT", "8000")))
-GROQ_TPM_UTILIZATION = min(0.95, max(0.50, float(os.getenv("GROQ_TPM_UTILIZATION", "0.82"))))
-_GROQ_BUCKET_CAPACITY = int(GROQ_TPM_LIMIT * GROQ_TPM_UTILIZATION)
-_groq_next_request_at = time.monotonic()
-_groq_pacing_lock = asyncio.Lock()
+# TPM/RPM admission is reserved independently for each Groq organization in groq_monitor.
+# There is deliberately no process-wide token bucket: it would discard the capacity
+# contributed by the other independent organizations.
 
 
 def _groq_payload_metrics(value) -> tuple[int, int]:
@@ -1198,23 +1196,7 @@ def _estimate_groq_tokens(messages, tools=None, max_tokens=0) -> int:
 
 
 async def _pace_groq_request(messages, tools=None, max_tokens=0) -> float:
-    """Schedule request starts in proportion to estimated token cost."""
-    global _groq_next_request_at
-    estimate = _estimate_groq_tokens(messages, tools, max_tokens)
-    if estimate > _GROQ_BUCKET_CAPACITY:
-        input_budget = max(1200, _GROQ_BUCKET_CAPACITY - max(0, int(max_tokens)))
-        compacted = _trim_messages_for_groq(messages, max_chars=int(input_budget * 3.2))
-        if compacted != messages:
-            messages[:] = compacted
-            estimate = _estimate_groq_tokens(messages, tools, max_tokens)
-    if estimate > _GROQ_BUCKET_CAPACITY:
-        raise ValueError(
-            f"request is still too large for the configured Groq TPM budget "
-            f"({estimate} estimated tokens; safe request budget {_GROQ_BUCKET_CAPACITY})"
-        )
-
-    # Actual per-key pacing now happens in groq_monitor.before_request().
-    # Keep this stage as a size guard so oversized prompts are trimmed early.
+    """Compatibility no-op; capacity is reserved against the selected organization."""
     return 0.0
 
 
@@ -1228,12 +1210,10 @@ async def llm_message(messages, *, temperature=1.0, max_tokens=1024, tools=None,
     if request_delay > 0:
         await asyncio.sleep(request_delay)
 
-    # Dynamic think-time: light requests pass quickly; heavier requests reserve
-    # more of the shared TPM budget and naturally wait longer before hitting Groq.
-    # The API's max output is a ceiling, not a prediction. Everyday replies are short,
-    # so don't reserve the full completion ceiling in the shared TPM scheduler.
+    # Estimate once, then atomically reserve the best-fit independent organization.
+    # This replaces the old global 6,560-token guard and serial key failover.
     expected_output = min(max_tokens, 250 if not tools else 600)
-    await _pace_groq_request(messages, tools, expected_output)
+    estimated_tokens = _estimate_groq_tokens(messages, tools, expected_output)
 
     # Never sweep every key on one request. Skip keys already known to be invalid,
     # restricted, or still inside their rate-limit cooldown.
@@ -1249,17 +1229,21 @@ async def llm_message(messages, *, temperature=1.0, max_tokens=1024, tools=None,
         disabled = sum(1 for key in GROQ_KEYS if _key_health(key)[0] in {"invalid", "restricted"})
         raise RuntimeError(f"no Groq keys currently available ({disabled} invalid/restricted; others may be cooling down)")
 
-    # The default ceiling follows the number of currently healthy keys.
-    # A manual MAX_GROQ_KEY_ATTEMPTS setting can still impose a lower ceiling.
-    attempts = min(MAX_KEY_ATTEMPTS, len(eligible)) if MAX_KEY_ATTEMPTS else len(eligible)
-    log.info("Groq key capacity: %d eligible of %d configured; this request may try up to %d key(s)",
-             len(eligible), len(groq_clients), attempts)
-    for attempt, i in enumerate(eligible[:attempts]):
+    # Keep every healthy organization in the pool. reserve_best chooses by live
+    # headroom and in-flight load; the cursor only breaks otherwise-equal ties.
+    attempts = len(eligible)
+    log.info("Groq super-smelter: %d healthy organizations in the active pool (%d configured)",
+             attempts, len(groq_clients))
+    remaining = list(eligible)
+    for attempt in range(attempts):
+        candidate_pools = [(GROQ_KEYS[index], key_tag(index)) for index in remaining]
+        selected_position = await groq_monitor.reserve_best(candidate_pools, use_model, estimated_tokens)
+        i = remaining.pop(selected_position)
         _key_cursor = (i + 1) % len(groq_clients)
         key = GROQ_KEYS[i]
         try:
             resp = await _groq_create(i, model=use_model, messages=messages, temperature=temperature,
-                max_completion_tokens=max_tokens, extra_body=extra, **kwargs)
+                max_completion_tokens=max_tokens, extra_body=extra, reserved=True, **kwargs)
             _set_key_health(key, "ok")
             return resp.choices[0].message
         except RateLimitError as e:
