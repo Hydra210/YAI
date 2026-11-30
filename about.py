@@ -12,12 +12,18 @@ so if a feature isn't listed he'll say he doesn't know about it rather than gues
 
 from __future__ import annotations
 
-VERSION = "1.23.1"
-VERSION_DATE = "2026-11-29"
-VERSION_NOTE = "saved-key-only Live Ops and clearer quota counters"
+VERSION = "1.24.0"
+VERSION_DATE = "2026-11-30"
+VERSION_NOTE = "native tool runtime with ordered batched operations"
 
 # newest first. "date" may be empty if you don't know it.
 CHANGELOG = [
+    {"version": "1.24.0", "date": "2026-11-30", "title": "native tool runtime",
+     "changes": [
+         "Yuki now uses one native tool entry point to run multiple supported operations in order, reducing repeated tool-schema overhead.",
+         "Batched operations are validated before execution, with existing skill permissions and timeouts preserved.",
+         "Tool results are collected into one response so multi-step requests can complete more efficiently."
+     ]},
     {"version": "1.23.1", "date": "2026-11-29", "title": "Live Ops privacy and quota-label clarification",
      "changes": [
          "Live Ops now displays only Groq keys added through the dashboard; environment-variable keys and their activity are excluded.",
