@@ -48,7 +48,7 @@ Python fallback controls, or per-skill timeouts.
 - Unknown or unavailable tool names are rejected before dispatch.
 - Malformed envelopes and non-object arguments return a recoverable tool result.
 - Existing argument coercion and required-argument validation remain in force.
-- Exact repeated operations are deduplicated within one reply.
+- Exact repeated operations reuse their earlier result within the same reply, avoiding duplicate work without sharing results across users or turns.
 - A maximum of four operations can be batched in one model call.
 - Per-skill result limits remain in force; combined batch output is capped at 7,000
   characters before it is sent back to the model.
