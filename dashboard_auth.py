@@ -666,6 +666,7 @@ class _Dashboard:
         key_tag = getattr(self.context, "key_tag", None)
         saved_labels = set()
         active_labels = set()
+        all_labels = set()
         key_health = getattr(self.context, "_key_health", None)
         for index, (key, source) in enumerate(zip(keys, sources)):
             if not isinstance(key, str) or not key:
@@ -674,6 +675,7 @@ class _Dashboard:
             # Register every configured organization for aggregate capacity, but
             # only expose individually saved keys in the account-card grid.
             groq_monitor.register_key(key, label)
+            all_labels.add(label)
             if source == "saved":
                 saved_labels.add(label)
             status, until = key_health(key) if callable(key_health) else ("unknown", 0.0)
@@ -683,6 +685,7 @@ class _Dashboard:
         return web.json_response(groq_monitor.snapshot(
             allowed_labels=saved_labels,
             aggregate_labels=active_labels,
+            usage_labels=all_labels,
         ))
 
     async def guilds(self, request):
