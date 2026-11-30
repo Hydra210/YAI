@@ -32,7 +32,7 @@ class GroqOrchestratorTests(unittest.TestCase):
     def test_plan_parser_deduplicates_and_caps_tasks(self):
         raw = '{"goal":"test goal","tasks":[' + ",".join(
             '{"title":"task %d","instruction":"instruction %d"}' % (i, i)
-            for i in range(10)
+            for i in range(40)
         ) + ']}'
         plan = groq_orchestrator._parse_plan(raw)
         self.assertEqual(len(plan["tasks"]), groq_orchestrator.MAX_TASKS)
