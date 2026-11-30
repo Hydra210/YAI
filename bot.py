@@ -1196,7 +1196,7 @@ async def llm_message(messages, *, temperature=1.0, max_tokens=1024, tools=None,
     if request_delay > 0:
         await asyncio.sleep(request_delay)
 
-    expected_output = min(max_tokens, 250 if not tools else 600)
+    expected_output = max(0, int(max_tokens))
     estimated_tokens = _estimate_groq_tokens(messages, tools, expected_output)
 
     # Skip organizations already known to be invalid, restricted, or cooling down.
