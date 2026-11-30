@@ -1210,13 +1210,19 @@ async def llm_message(messages, *, temperature=1.0, max_tokens=1024, tools=None,
     if request_delay > 0:
         await asyncio.sleep(request_delay)
 
-    # Estimate once, then atomically reserve the best-fit independent organization.
-    # This replaces the old global 6,560-token guard and serial key failover.
+    # Trim only when the request exceeds the largest single-organization TPM ceiling.
+    # Capacity across organizations is pooled for separate requests, not for one completion.
     expected_output = min(max_tokens, 250 if not tools else 600)
     estimated_tokens = _estimate_groq_tokens(messages, tools, expected_output)
+    request_budget = groq_monitor.max_request_budget(GROQ_KEYS)
+    if estimated_tokens > request_budget:
+        input_budget = max(1200, request_budget - expected_output)
+        compacted = _trim_messages_for_groq(messages, max_chars=int(input_budget * 3.2))
+        if compacted != messages:
+            messages[:] = compacted
+            estimated_tokens = _estimate_groq_tokens(messages, tools, expected_output)
 
-    # Never sweep every key on one request. Skip keys already known to be invalid,
-    # restricted, or still inside their rate-limit cooldown.
+    # Skip organizations already known to be invalid, restricted, or cooling down.
     now = time.time()
     eligible = []
     for offset in range(len(groq_clients)):
