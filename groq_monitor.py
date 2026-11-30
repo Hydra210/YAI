@@ -146,7 +146,7 @@ async def reserve_best(keys, model: str, estimated_tokens: int) -> int:
                         else:
                             wait_for = max(wait_for, 1.0)
                 else:
-                    fallback_capacity = _FALLBACK_TPM * _TPM_UTILIZATION
+                    fallback_capacity = min(float(limit or _FALLBACK_TPM), _FALLBACK_TPM * _TPM_UTILIZATION)
                     if estimate > fallback_capacity:
                         impossible += 1
                         continue
@@ -190,7 +190,7 @@ async def reserve_best(keys, model: str, estimated_tokens: int) -> int:
                     state["tokens_remaining"] = max(0.0, current_remaining - estimate)
                     state["tokens_updated"] = now
                 else:
-                    token_rate = max(1.0, (_FALLBACK_TPM * _TPM_UTILIZATION) / 60.0)
+                    token_rate = max(1.0, fallback_capacity / 60.0)
                     state["next_token_at"] = max(now, state["next_token_at"]) + (estimate / token_rate)
                 _emit("info", "organization_reserved", key=label, account_pool=_key_id(key),
                       model=model, estimated_tokens=estimate, in_flight=state["in_flight"],
@@ -415,7 +415,7 @@ def snapshot(
         if pool_remaining is None:
             token_rate = max(1.0, (_FALLBACK_TPM * _TPM_UTILIZATION) / 60.0)
             queued_tokens = max(0.0, state.get("next_token_at", 0.0) - now) * token_rate
-            pool_remaining = max(0.0, (_FALLBACK_TPM * _TPM_UTILIZATION) - queued_tokens)
+            pool_remaining = min(float(pool_limit), max(0.0, (_FALLBACK_TPM * _TPM_UTILIZATION) - queued_tokens))
         else:
             elapsed = max(0.0, now - state.get("tokens_updated", now))
             reset_s = state.get("tokens_reset_s")
@@ -472,7 +472,7 @@ def snapshot(
             safe_capacity = _FALLBACK_TPM * _TPM_UTILIZATION
             token_rate = max(1.0, safe_capacity / 60.0)
             queued_tokens = max(0.0, state.get("next_token_at", 0.0) - now) * token_rate
-            remaining = max(0.0, safe_capacity - queued_tokens)
+            remaining = min(float(limit), max(0.0, safe_capacity - queued_tokens))
         else:
             elapsed = max(0.0, now - state.get("tokens_updated", now))
             reset_s = state.get("tokens_reset_s")
