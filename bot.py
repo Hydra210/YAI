@@ -32,6 +32,7 @@ import editguard
 import llm_recovery
 import pacing
 import groq_monitor
+import groq_compaction
 import safety
 import skills
 import tool_runtime
@@ -1137,28 +1138,17 @@ STATS = {"started": time.time(), "last_reply": 0.0, "replies": 0, "errors": 0, "
 
 
 def _trim_messages_for_groq(messages, max_chars=15000):
-    """Keep the system prompt and newest context while shrinking oversized TPM requests."""
-    items = [dict(message) for message in messages]
-    def size(message):
-        content = message.get("content", "")
-        if isinstance(content, str):
-            return len(content)
-        try:
-            return len(json.dumps(content, ensure_ascii=False, default=str))
-        except Exception:
-            return len(str(content))
-    total = sum(size(message) for message in items)
-    while total > max_chars and len(items) > 3:
-        total -= size(items.pop(1))
-    if total > max_chars and items:
-        if items[0].get("role") == "system" and size(items[0]) > 9000:
-            content = items[0].get("content", "")
-            if isinstance(content, str):
-                items[0]["content"] = content[:7000] + "\\n[older prompt detail trimmed to fit Groq's TPM budget]\\n" + content[-1800:]
-        newest = items[-1].get("content", "")
-        if isinstance(newest, str) and len(newest) > 6000:
-            items[-1]["content"] = "[earlier part of this message trimmed]\\n" + newest[-6000:]
-    return items
+    """Compatibility wrapper for provider-side 413 recovery."""
+    compacted, _ = groq_compaction.compact_messages(
+        messages, budget=max(1, int(max_chars / 3.2)), output_tokens=0
+    )
+    return compacted
+
+
+def _compact_groq_request(messages, tools, output_tokens, budget):
+    return groq_compaction.compact_messages(
+        messages, tools=tools, output_tokens=output_tokens, budget=budget
+    )
 
 
 # TPM/RPM admission is reserved independently for each Groq organization in groq_monitor.
@@ -1206,7 +1196,7 @@ async def llm_message(messages, *, temperature=1.0, max_tokens=1024, tools=None,
     if request_delay > 0:
         await asyncio.sleep(request_delay)
 
-    expected_output = min(max_tokens, 250 if not tools else 600)
+    expected_output = max(0, int(max_tokens))
     estimated_tokens = _estimate_groq_tokens(messages, tools, expected_output)
 
     # Skip organizations already known to be invalid, restricted, or cooling down.
@@ -1225,11 +1215,27 @@ async def llm_message(messages, *, temperature=1.0, max_tokens=1024, tools=None,
     # Capacity across organizations is pooled for separate requests, not one completion.
     request_budget = groq_monitor.max_request_budget([GROQ_KEYS[i] for i in eligible])
     if estimated_tokens > request_budget:
-        input_budget = max(1200, request_budget - expected_output)
-        compacted = _trim_messages_for_groq(messages, max_chars=int(input_budget * 3.2))
+        compacted, compacted_estimate = _compact_groq_request(
+            messages, tools, expected_output, request_budget
+        )
+        if compacted_estimate > request_budget:
+            log.warning(
+                "Groq request cannot fit any eligible organization after safe compaction "
+                "(estimated=%d, largest_single_org_budget=%d); preserving the latest user request",
+                compacted_estimate, request_budget,
+            )
+            return SimpleNamespace(content=(
+                "i couldn't fit that request inside any single groq organization's TPM limit, "
+                "even after trimming older context. the latest message was kept intact — "
+                "try splitting the request into smaller parts."
+            ))
         if compacted != messages:
             messages[:] = compacted
-            estimated_tokens = _estimate_groq_tokens(messages, tools, expected_output)
+            estimated_tokens = compacted_estimate
+            log.info(
+                "Groq request adaptively compacted to %d estimated tokens (single-org budget %d)",
+                estimated_tokens, request_budget,
+            )
 
     # Keep every healthy organization in the pool. reserve_best chooses by live
     # headroom and in-flight load; there is no key-rotation cursor.

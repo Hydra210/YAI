@@ -84,7 +84,11 @@ def max_request_budget(keys) -> int:
     for key in keys:
         state = _state(key)
         limit = state.get("token_limit")
-        budgets.append(int(limit) if limit else int(_FALLBACK_TPM * _TPM_UTILIZATION))
+        if limit and state.get("tokens_remaining") is not None:
+            budgets.append(int(limit))
+        else:
+            fallback = _FALLBACK_TPM * _TPM_UTILIZATION
+            budgets.append(int(min(float(limit), fallback) if limit else fallback))
     return max(budgets, default=int(_FALLBACK_TPM * _TPM_UTILIZATION))
 
 
@@ -142,7 +146,7 @@ async def reserve_best(keys, model: str, estimated_tokens: int) -> int:
                         else:
                             wait_for = max(wait_for, 1.0)
                 else:
-                    fallback_capacity = _FALLBACK_TPM * _TPM_UTILIZATION
+                    fallback_capacity = min(float(limit or _FALLBACK_TPM), _FALLBACK_TPM * _TPM_UTILIZATION)
                     if estimate > fallback_capacity:
                         impossible += 1
                         continue
@@ -186,7 +190,7 @@ async def reserve_best(keys, model: str, estimated_tokens: int) -> int:
                     state["tokens_remaining"] = max(0.0, current_remaining - estimate)
                     state["tokens_updated"] = now
                 else:
-                    token_rate = max(1.0, (_FALLBACK_TPM * _TPM_UTILIZATION) / 60.0)
+                    token_rate = max(1.0, fallback_capacity / 60.0)
                     state["next_token_at"] = max(now, state["next_token_at"]) + (estimate / token_rate)
                 _emit("info", "organization_reserved", key=label, account_pool=_key_id(key),
                       model=model, estimated_tokens=estimate, in_flight=state["in_flight"],
@@ -390,7 +394,11 @@ def register_key(key: str, key_label: str) -> None:
     state["label"] = str(key_label)[:40]
 
 
-def snapshot(allowed_labels: set[str] | None = None, aggregate_labels: set[str] | None = None) -> dict:
+def snapshot(
+    allowed_labels: set[str] | None = None,
+    aggregate_labels: set[str] | None = None,
+    usage_labels: set[str] | None = None,
+) -> dict:
     """Return secret-free per-visible-key telemetry and aggregate pool capacity."""
     now = time.monotonic()
     pools = []
@@ -399,6 +407,22 @@ def snapshot(allowed_labels: set[str] | None = None, aggregate_labels: set[str] 
         if allowed_labels is not None and state.get("label") not in allowed_labels:
             continue
         seen = state.get("last_seen", 0.0)
+        pool_remaining = state.get("tokens_remaining")
+        pool_limit = int(
+            state.get("token_limit") if pool_remaining is not None and state.get("token_limit")
+            else min(float(state.get("token_limit") or _FALLBACK_TPM), _FALLBACK_TPM * _TPM_UTILIZATION)
+        )
+        if pool_remaining is None:
+            token_rate = max(1.0, pool_limit / 60.0)
+            queued_tokens = max(0.0, state.get("next_token_at", 0.0) - now) * token_rate
+            pool_remaining = min(float(pool_limit), max(0.0, pool_limit - queued_tokens))
+        else:
+            elapsed = max(0.0, now - state.get("tokens_updated", now))
+            reset_s = state.get("tokens_reset_s")
+            if reset_s is not None and elapsed >= reset_s:
+                pool_remaining = float(pool_limit)
+            else:
+                pool_remaining = min(float(pool_limit), max(0.0, float(pool_remaining)) + elapsed * pool_limit / 60.0)
         pools.append({
             "id": ident,
             "label": state.get("label") or f"account {ident[:6]}",
@@ -408,8 +432,9 @@ def snapshot(allowed_labels: set[str] | None = None, aggregate_labels: set[str] 
             "tokens": int(state.get("total_tokens", 0)),
             "model": state.get("last_model"),
             "last_seen_seconds": round(max(0.0, now - seen), 1) if seen else None,
-            "tpm_limit": state.get("token_limit"),
-            "tpm_remaining": state.get("tokens_remaining"),
+            "tpm_limit": pool_limit,
+            "tpm_remaining": int(round(pool_remaining)),
+            "tpm_used": max(0, int(round(pool_limit - pool_remaining))),
             "rpd_limit": state.get("request_limit"),
             "rpd_remaining": state.get("requests_remaining"),
             "rpm_window": len(state.get("requests", ())),
@@ -424,23 +449,30 @@ def snapshot(allowed_labels: set[str] | None = None, aggregate_labels: set[str] 
         state for state in _STATES.values()
         if aggregate_labels is None or state.get("label") in aggregate_labels
     ]
+    usage_states = [
+        state for state in _STATES.values()
+        if usage_labels is None or state.get("label") in usage_labels
+    ]
     combined_tpm_limit = 0
     combined_tpm_remaining = 0.0
     capacity_estimated = False
     for state in capacity_states:
         limit = state.get("token_limit")
-        if not limit:
-            limit = _FALLBACK_TPM
+        remaining = state.get("tokens_remaining")
+        if remaining is None:
+            # Until the provider reports remaining TPM, admission uses this conservative fallback.
+            limit = min(float(limit or _FALLBACK_TPM), _FALLBACK_TPM * _TPM_UTILIZATION)
+            capacity_estimated = True
+        elif not limit:
+            limit = _FALLBACK_TPM * _TPM_UTILIZATION
             capacity_estimated = True
         combined_tpm_limit += int(limit)
 
-        remaining = state.get("tokens_remaining")
         if remaining is None:
-            capacity_estimated = True
-            safe_capacity = _FALLBACK_TPM * _TPM_UTILIZATION
+            safe_capacity = float(limit)
             token_rate = max(1.0, safe_capacity / 60.0)
             queued_tokens = max(0.0, state.get("next_token_at", 0.0) - now) * token_rate
-            remaining = max(0.0, safe_capacity - queued_tokens)
+            remaining = min(float(limit), max(0.0, safe_capacity - queued_tokens))
         else:
             elapsed = max(0.0, now - state.get("tokens_updated", now))
             reset_s = state.get("tokens_reset_s")
@@ -457,10 +489,12 @@ def snapshot(allowed_labels: set[str] | None = None, aggregate_labels: set[str] 
         "events": events[:100],
         "active_requests": sum(int(state.get("in_flight", 0)) for state in capacity_states),
         "known_accounts": len(capacity_states),
-        "total_requests": sum(int(state.get("total_requests", 0)) for state in capacity_states),
-        "total_tokens": sum(int(state.get("total_tokens", 0)) for state in capacity_states),
+        "total_requests": sum(int(state.get("total_requests", 0)) for state in usage_states),
+        "total_tokens": sum(int(state.get("total_tokens", 0)) for state in usage_states),
+        "usage_accounts": len(usage_states),
         "combined_tpm_limit": combined_tpm_limit,
         "combined_tpm_remaining": int(round(combined_tpm_remaining)),
+        "combined_tpm_used": max(0, int(round(combined_tpm_limit - combined_tpm_remaining))),
         "combined_tpm_estimated": capacity_estimated,
         "generated_at": time.time(),
     }
