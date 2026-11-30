@@ -37,7 +37,7 @@ def details(exc) -> dict[str, str | None]:
 def is_organization_restricted(exc) -> bool:
     info = details(exc)
     return info["code"] == _ORGANIZATION_RESTRICTED or bool(
-        re.search(r"\\borganization_restricted\\b", info["message"] or "", re.I)
+        re.search(r"\borganization_restricted\b", info["message"] or "", re.I)
     )
 
 
@@ -49,7 +49,7 @@ def safe_message(exc, limit: int = 220) -> str:
     """Return a short diagnostic message with credential-like values redacted."""
     message = details(exc)["message"] or ""
     message = re.sub(r"gsk_[A-Za-z0-9_-]+", "gsk_[REDACTED]", message)
-    message = re.sub(r"(?i)\\bBearer\\s+\\S+", "Bearer [REDACTED]", message)
+    message = re.sub(r"(?i)\bBearer\s+\S+", "Bearer [REDACTED]", message)
     # Groq may echo the rejected tool generation, which can contain user data.
-    message = re.sub(r"(?is),?\\s*['\"]?failed_generation['\"]?\\s*:\\s*.*$", ", failed_generation=[omitted]", message)
+    message = re.sub(r"(?is),?\s*['\"]?failed_generation['\"]?\s*:\s*.*$", ", failed_generation=[omitted]", message)
     return " ".join(message.split())[:max(40, int(limit))]
