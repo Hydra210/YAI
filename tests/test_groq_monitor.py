@@ -72,6 +72,22 @@ class GroqOrganizationPoolTests(unittest.TestCase):
         self.assertEqual(snapshot["pools"][0]["status"], "cancelled")
 
 
+    def test_registered_org_shows_live_reserved_tpm_usage(self):
+        async def scenario():
+            await groq_monitor.reserve_best([("org-secret", "groq key #1")], "test-model", 100)
+
+        asyncio.run(scenario())
+        pool = groq_monitor.snapshot()["pools"][0]
+        self.assertEqual(pool["tpm_limit"], 500)
+        self.assertEqual(pool["tpm_used"], 100)
+        self.assertEqual(pool["tpm_remaining"], 400)
+
+    def test_provider_limit_without_remaining_header_caps_safe_request_budget(self):
+        groq_monitor.record_response(
+            "org-secret", "test-model", {"x-ratelimit-limit-tokens": "400"}, None, "groq key #1"
+        )
+        self.assertEqual(groq_monitor.max_request_budget(["org-secret"]), 400)
+
     def test_unknown_provider_limits_show_safe_capacity_without_fake_usage(self):
         groq_monitor.register_key("test-secret", "groq key #1")
         snapshot = groq_monitor.snapshot()
