@@ -1676,7 +1676,14 @@ async def chat(messages, tools, sctx, force: str | None = None) -> str:
                         step_results.append(f"{name}: skipped, too many tool operations in one round")
                         continue
                     if call_key in tool_result_cache:
-                        step_results.append(f"{name}: reused earlier result: {tool_result_cache[call_key]}")
+                        cached_result = tool_result_cache[call_key]
+                        step_results.append(f"{name}: reused earlier result: {cached_result}")
+                        if name in RESEARCH_SKILL_NAMES and cached_result and not cached_result.startswith(
+                            ("every search source failed", "couldn't open", "the person's web-search limit")
+                        ):
+                            research_succeeded = True
+                        if name == "create_text_file" and cached_result.startswith("created "):
+                            file_created = True
                         log.info("native tool cache hit name=%s", name)
                         continue
                     executed_steps += 1
