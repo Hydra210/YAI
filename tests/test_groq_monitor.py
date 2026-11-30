@@ -24,8 +24,10 @@ class GroqOrganizationPoolTests(unittest.TestCase):
     def test_concurrent_requests_spread_across_independent_organizations(self):
         async def scenario():
             pools = [("org-one-secret", "groq org #1"), ("org-two-secret", "groq org #2")]
-            first = await groq_monitor.reserve_best(pools, "test-model", 100)
-            second = await groq_monitor.reserve_best(pools, "test-model", 100)
+            first, second = await asyncio.gather(
+                groq_monitor.reserve_best(pools, "test-model", 100),
+                groq_monitor.reserve_best(pools, "test-model", 100),
+            )
             return first, second
 
         first, second = asyncio.run(scenario())
