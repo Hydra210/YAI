@@ -61,7 +61,7 @@ Python fallback controls, or per-skill timeouts.
 Run the focused runtime tests with:
 
 ```bash
-python -m unittest tests.test_tool_runtime
+python -m unittest discover -s tests -p 'test_tool_runtime.py'
 ```
 
 The runtime is integrated on the `yuki-native-tool-runtime` development branch. Keep
