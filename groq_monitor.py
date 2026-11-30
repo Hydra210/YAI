@@ -413,9 +413,9 @@ def snapshot(
             else min(float(state.get("token_limit") or _FALLBACK_TPM), _FALLBACK_TPM * _TPM_UTILIZATION)
         )
         if pool_remaining is None:
-            token_rate = max(1.0, (_FALLBACK_TPM * _TPM_UTILIZATION) / 60.0)
+            token_rate = max(1.0, pool_limit / 60.0)
             queued_tokens = max(0.0, state.get("next_token_at", 0.0) - now) * token_rate
-            pool_remaining = min(float(pool_limit), max(0.0, (_FALLBACK_TPM * _TPM_UTILIZATION) - queued_tokens))
+            pool_remaining = min(float(pool_limit), max(0.0, pool_limit - queued_tokens))
         else:
             elapsed = max(0.0, now - state.get("tokens_updated", now))
             reset_s = state.get("tokens_reset_s")
@@ -469,7 +469,7 @@ def snapshot(
         combined_tpm_limit += int(limit)
 
         if remaining is None:
-            safe_capacity = _FALLBACK_TPM * _TPM_UTILIZATION
+            safe_capacity = float(limit)
             token_rate = max(1.0, safe_capacity / 60.0)
             queued_tokens = max(0.0, state.get("next_token_at", 0.0) - now) * token_rate
             remaining = min(float(limit), max(0.0, safe_capacity - queued_tokens))
