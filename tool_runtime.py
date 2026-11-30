@@ -59,7 +59,10 @@ def schema(available_skills: Iterable) -> dict:
                         "items": {
                             "type": "object",
                             "properties": {
-                                "tool": {"type": "string", "enum": names},
+                                # Groq has intermittently rejected nested array-item enums
+                                # during tool-call validation. Keep the provider schema simple;
+                                # parse_request enforces this exact per-turn allow-list locally.
+                                "tool": {"type": "string"},
                                 "arguments": {
                                     "type": "object",
                                     "description": "Arguments for the selected tool. Use {} when it takes none.",
@@ -79,12 +82,22 @@ def schema(available_skills: Iterable) -> dict:
 
 
 def available_names(tool_schema: dict) -> set[str]:
-    """Read the allow-list from a runtime-generated schema."""
+    """Read the allow-list from the runtime-generated tool catalog."""
     try:
-        return set(tool_schema["function"]["parameters"]["properties"]["steps"]
-                   ["items"]["properties"]["tool"]["enum"])
+        description = tool_schema["function"]["description"]
     except (KeyError, TypeError):
         return set()
+    names = set()
+    in_catalog = False
+    for line in description.splitlines():
+        if line.strip() == "AVAILABLE TOOLS:":
+            in_catalog = True
+            continue
+        if in_catalog and line.startswith("- "):
+            name = line[2:].split(":", 1)[0].strip()
+            if name:
+                names.add(name)
+    return names
 
 
 def parse_request(raw, allowed_names: set[str]) -> tuple[list[dict] | None, str | None]:
