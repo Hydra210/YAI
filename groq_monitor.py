@@ -74,6 +74,123 @@ def _emit(level: str, event: str, **fields) -> None:
     getattr(log, level)("%s", json.dumps(payload, separators=(",", ":"), sort_keys=True))
 
 
+async def reserve_best(keys, model: str, estimated_tokens: int) -> int:
+    """Atomically reserve the healthiest available organization with the most headroom.
+
+    keys is an ordered sequence of (API key, safe display label) pairs. The
+    order is only a tie-breaker; capacity and in-flight load drive selection.
+    Returns the selected position in keys and waits only when every pool is
+    temporarily saturated.
+    """
+    if not keys:
+        raise RuntimeError("no Groq organizations are available")
+    estimate = max(1, int(estimated_tokens))
+
+    while True:
+        waits = []
+        candidates = []
+        impossible = 0
+        async with _LOCK:
+            now = time.monotonic()
+            for index, (key, label) in enumerate(keys):
+                state = _state(key)
+                state["label"] = str(label)[:40]
+                window = state["requests"]
+                while window and now - window[0] >= 60:
+                    window.popleft()
+
+                wait_for = 0.0
+                if _CONFIGURED_RPM and len(window) >= _CONFIGURED_RPM:
+                    wait_for = max(wait_for, 60 - (now - window[0]))
+
+                remaining = state["tokens_remaining"]
+                limit = state["token_limit"]
+                reset_s = state["tokens_reset_s"]
+                current_remaining = None
+                if remaining is not None:
+                    elapsed = max(0.0, now - state["tokens_updated"])
+                    current_remaining = max(0.0, float(remaining))
+                    if reset_s is not None and elapsed >= reset_s:
+                        current_remaining = float(limit or current_remaining)
+                        state["tokens_reset_s"] = None
+                    elif limit:
+                        refill = max(1.0, float(limit) / 60.0) * elapsed
+                        current_remaining = min(float(limit), current_remaining + refill)
+                    if limit and estimate > limit:
+                        impossible += 1
+                        continue
+                    if estimate > current_remaining:
+                        if reset_s is not None and elapsed < reset_s:
+                            wait_for = max(wait_for, max(0.25, reset_s - elapsed))
+                        elif limit:
+                            refill_rate = max(1.0, float(limit) / 60.0)
+                            wait_for = max(wait_for, (estimate - current_remaining) / refill_rate)
+                        else:
+                            wait_for = max(wait_for, 1.0)
+                else:
+                    fallback_capacity = _FALLBACK_TPM * _TPM_UTILIZATION
+                    if estimate > fallback_capacity:
+                        impossible += 1
+                        continue
+                    if state["next_token_at"] > now:
+                        wait_for = max(wait_for, state["next_token_at"] - now)
+
+                daily_remaining = state["requests_remaining"]
+                daily_reset = state["requests_reset_s"]
+                if daily_remaining is not None and daily_remaining <= 0:
+                    daily_elapsed = max(0.0, now - state["requests_updated"])
+                    if daily_reset is not None and daily_elapsed >= daily_reset:
+                        state["requests_remaining"] = state["request_limit"]
+                        state["requests_updated"] = now
+                        state["requests_reset_s"] = None
+                    else:
+                        wait_for = max(wait_for, max(0.25, (daily_reset - daily_elapsed) if daily_reset is not None else 60.0))
+
+                if wait_for > 0:
+                    waits.append(wait_for)
+                    continue
+
+                if current_remaining is None:
+                    headroom = 1.0
+                else:
+                    headroom = current_remaining / max(1.0, float(limit or current_remaining))
+                score = headroom - (state["in_flight"] * 0.35) - (len(window) * 0.01)
+                candidates.append((score, index, state, current_remaining, now))
+
+            if candidates:
+                _, index, state, current_remaining, now = max(candidates, key=lambda item: item[0])
+                key, label = keys[index]
+                state["requests"].append(now)
+                state["in_flight"] += 1
+                state["total_requests"] += 1
+                state["last_status"] = "in_flight"
+                state["last_model"] = model
+                state["last_seen"] = now
+                if state["requests_remaining"] is not None:
+                    state["requests_remaining"] = max(0, state["requests_remaining"] - 1)
+                if current_remaining is not None:
+                    state["tokens_remaining"] = max(0.0, current_remaining - estimate)
+                    state["tokens_updated"] = now
+                else:
+                    token_rate = max(1.0, (_FALLBACK_TPM * _TPM_UTILIZATION) / 60.0)
+                    state["next_token_at"] = max(now, state["next_token_at"]) + (estimate / token_rate)
+                _emit("info", "organization_reserved", key=label, account_pool=_key_id(key),
+                      model=model, estimated_tokens=estimate, in_flight=state["in_flight"],
+                      selection="capacity_aware_load_balance")
+                return index
+
+            if impossible == len(keys):
+                raise ValueError(
+                    f"request estimate ({estimate} tokens) exceeds the safe TPM capacity "
+                    "of every configured Groq organization"
+                )
+            wait_for = min(waits) if waits else 1.0
+
+        _emit("info", "pool_wait", organizations=len(keys), estimated_tokens=estimate,
+              wait_seconds=round(wait_for, 3))
+        await asyncio.sleep(min(max(wait_for, 0.1), 60))
+
+
 async def before_request(key: str, model: str, estimated_tokens: int, key_label: str) -> float:
     """Wait for this key's known provider quota to permit the predicted request."""
     started = time.monotonic()
