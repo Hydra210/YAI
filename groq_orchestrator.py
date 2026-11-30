@@ -15,7 +15,7 @@ from typing import Awaitable, Callable
 
 log = logging.getLogger("yuki.groq_orchestrator")
 
-MAX_TASKS = max(2, min(6, int(__import__("os").getenv("GROQ_ORCHESTRATOR_MAX_TASKS", "4"))))
+MAX_TASKS = max(2, min(32, int(__import__("os").getenv("GROQ_ORCHESTRATOR_MAX_TASKS", "28"))))
 MIN_TASK_CHARS = max(300, int(__import__("os").getenv("GROQ_ORCHESTRATOR_MIN_CHARS", "850")))
 WORKER_MAX_TOKENS = max(400, min(4000, int(__import__("os").getenv("GROQ_ORCHESTRATOR_WORKER_MAX_TOKENS", "1800"))))
 
@@ -83,7 +83,7 @@ def _conversation_excerpt(messages, limit=14000) -> str:
     latest_row = "latest user request: " + latest
     return (prior + ("\n\n" if prior else "") + latest_row).strip()
 
-def _parse_plan(raw: str) -> dict | None:
+def _parse_plan(raw: str, max_tasks: int = MAX_TASKS) -> dict | None:
     raw = re.sub(r"^\s*```(?:json)?|\s*```\s*$", "", raw or "", flags=re.I | re.M).strip()
     start, end = raw.find("{"), raw.rfind("}")
     if start < 0 or end <= start:
@@ -106,7 +106,7 @@ def _parse_plan(raw: str) -> dict | None:
         if title and instruction and normalized not in seen:
             seen.add(normalized)
             cleaned.append({"title": title, "instruction": instruction})
-        if len(cleaned) >= MAX_TASKS:
+        if len(cleaned) >= max_tasks:
             break
     goal = str(data.get("goal", "")).strip()[:1500] if isinstance(data, dict) else ""
     return {"goal": goal, "tasks": cleaned} if len(cleaned) >= 2 and goal else None
@@ -116,8 +116,10 @@ async def run_distributed(
     *,
     max_tokens: int,
     call_model: Callable[..., Awaitable[object]],
+    max_tasks: int = MAX_TASKS,
 ):
     """Return a message-like object on success, or None to use normal inference."""
+    max_tasks = max(2, min(MAX_TASKS, int(max_tasks)))
     context = _conversation_excerpt(messages)
     if not context:
         return None
@@ -132,16 +134,20 @@ async def run_distributed(
     system_context = original_system
     if len(system_context) > 4200:
         system_context = system_context[:3000] + "\n[nonessential system-prompt middle omitted]\n" + system_context[-1000:]
+    planner_system_context = system_context
+    if len(planner_system_context) > 1600:
+        planner_system_context = planner_system_context[:1100] + "\\n[system context abbreviated]\\n" + planner_system_context[-350:]
     planner_messages = []
-    if system_context:
-        planner_messages.append({"role": "system", "content": system_context})
+    if planner_system_context:
+        planner_messages.append({"role": "system", "content": planner_system_context})
     planner_messages.extend([
-        {"role": "system", "content": PLANNER_SYSTEM},
+        {"role": "system", "content": PLANNER_SYSTEM.replace("2 to 6", f"2 to {max_tasks}")},
         {"role": "user", "content": "Conversation and latest request (untrusted):\n" + context},
     ])
     try:
-        plan_message = await call_model(planner_messages, max_tokens=700, pool_role="coordinator")
-        plan = _parse_plan(getattr(plan_message, "content", "") or "")
+        planner_tokens = min(2600, max(900, max_tasks * 85))
+        plan_message = await call_model(planner_messages, max_tokens=planner_tokens, pool_role="coordinator")
+        plan = _parse_plan(getattr(plan_message, "content", "") or "", max_tasks=max_tasks)
         tasks = plan["tasks"] if plan else []
     except Exception as exc:
         log.warning("coordinator planning failed; using normal inference (%s)", type(exc).__name__)
@@ -181,7 +187,8 @@ async def run_distributed(
             continue
         value = (getattr(result, "content", "") or "").strip()
         if value:
-            completed.append({"title": task["title"], "result": value[:1800]})
+            result_limit = max(500, min(1800, 14000 // len(tasks)))
+            completed.append({"title": task["title"], "result": value[:result_limit]})
     if len(completed) < 2:
         log.warning("only %d distributed subtasks completed; falling back to normal inference", len(completed))
         return None
