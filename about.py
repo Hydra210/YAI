@@ -12,12 +12,18 @@ so if a feature isn't listed he'll say he doesn't know about it rather than gues
 
 from __future__ import annotations
 
-VERSION = "1.24.0"
+VERSION = "1.25.0"
 VERSION_DATE = "2026-11-30"
-VERSION_NOTE = "native tool runtime with ordered batched operations"
+VERSION_NOTE = "dedicated coordinator and parallel Groq task workers"
 
 # newest first. "date" may be empty if you don't know it.
 CHANGELOG = [
+    {"version": "1.25.0", "date": "2026-11-30", "title": "distributed task orchestration",
+     "changes": [
+         "Yuki can reserve one or two Groq organizations for task planning and final response synthesis.",
+         "Large, decomposable, tool-free text requests can be split into independent subtasks and processed concurrently by the worker pool.",
+         "The coordinator combines worker results, preserves Yuki's conversation/persona instructions, and falls back to normal inference if planning or synthesis fails."
+     ]},
     {"version": "1.24.0", "date": "2026-11-30", "title": "native tool runtime",
      "changes": [
          "Yuki now uses one native tool entry point to run multiple supported operations in order, reducing repeated tool-schema overhead.",
