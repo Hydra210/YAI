@@ -1,9 +1,9 @@
-"""Yuki's skillset.
+"""Yuki's skill registry and execution layer.
 
-The bot's Python code does the actual work (lookups, searching memory, converting
-images). Yuki (the model) only decides *which* skill to call and then talks about
-the result. That keeps token usage low: skills are only shown to the model when the
-message looks like it needs them (see select_skills), and every result is trimmed.
+The bot's Python code owns the actual work (lookups, searching memory, converting
+images). The model sees one compact native tool interface, with only relevant
+capabilities listed for the current message. tool_runtime.py validates and routes
+the model's ordered operations into this registry; every result is bounded.
 
 Adding a skill = write an async function and decorate it:
 
