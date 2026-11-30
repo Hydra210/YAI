@@ -390,8 +390,8 @@ def register_key(key: str, key_label: str) -> None:
     state["label"] = str(key_label)[:40]
 
 
-def snapshot(allowed_labels: set[str] | None = None) -> dict:
-    """Return secret-free telemetry, optionally restricted to dashboard-saved keys."""
+def snapshot(allowed_labels: set[str] | None = None, aggregate_labels: set[str] | None = None) -> dict:
+    """Return secret-free per-visible-key telemetry and aggregate pool capacity."""
     now = time.monotonic()
     pools = []
     events = []
@@ -419,14 +419,48 @@ def snapshot(allowed_labels: set[str] | None = None) -> dict:
             event for event in state.get("events", ())
             if allowed_labels is None or event.get("key") in allowed_labels
         )
+
+    capacity_states = [
+        state for state in _STATES.values()
+        if aggregate_labels is None or state.get("label") in aggregate_labels
+    ]
+    combined_tpm_limit = 0
+    combined_tpm_remaining = 0.0
+    capacity_estimated = False
+    for state in capacity_states:
+        limit = state.get("token_limit")
+        if not limit:
+            limit = _FALLBACK_TPM
+            capacity_estimated = True
+        combined_tpm_limit += int(limit)
+
+        remaining = state.get("tokens_remaining")
+        if remaining is None:
+            capacity_estimated = True
+            safe_capacity = _FALLBACK_TPM * _TPM_UTILIZATION
+            token_rate = max(1.0, safe_capacity / 60.0)
+            queued_tokens = max(0.0, state.get("next_token_at", 0.0) - now) * token_rate
+            remaining = max(0.0, safe_capacity - queued_tokens)
+        else:
+            elapsed = max(0.0, now - state.get("tokens_updated", now))
+            reset_s = state.get("tokens_reset_s")
+            if reset_s is not None and elapsed >= reset_s:
+                remaining = float(limit)
+            elif limit:
+                remaining = min(float(limit), max(0.0, float(remaining)) + elapsed * float(limit) / 60.0)
+        combined_tpm_remaining += max(0.0, float(remaining))
+
     pools.sort(key=lambda item: (item["status"] != "in_flight", item["label"]))
     events.sort(key=lambda item: item.get("at", 0), reverse=True)
     return {
         "pools": pools,
         "events": events[:100],
-        "active_requests": sum(item["in_flight"] for item in pools),
-        "known_accounts": len(pools),
-        "total_requests": sum(item["requests"] for item in pools),
-        "total_tokens": sum(item["tokens"] for item in pools),
+        "active_requests": sum(int(state.get("in_flight", 0)) for state in capacity_states),
+        "known_accounts": len(capacity_states),
+        "total_requests": sum(int(state.get("total_requests", 0)) for state in capacity_states),
+        "total_tokens": sum(int(state.get("total_tokens", 0)) for state in capacity_states),
+        "combined_tpm_limit": combined_tpm_limit,
+        "combined_tpm_remaining": int(round(combined_tpm_remaining)),
+        "combined_tpm_estimated": capacity_estimated,
         "generated_at": time.time(),
     }
