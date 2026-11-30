@@ -390,7 +390,11 @@ def register_key(key: str, key_label: str) -> None:
     state["label"] = str(key_label)[:40]
 
 
-def snapshot(allowed_labels: set[str] | None = None, aggregate_labels: set[str] | None = None) -> dict:
+def snapshot(
+    allowed_labels: set[str] | None = None,
+    aggregate_labels: set[str] | None = None,
+    usage_labels: set[str] | None = None,
+) -> dict:
     """Return secret-free per-visible-key telemetry and aggregate pool capacity."""
     now = time.monotonic()
     pools = []
@@ -423,6 +427,10 @@ def snapshot(allowed_labels: set[str] | None = None, aggregate_labels: set[str] 
     capacity_states = [
         state for state in _STATES.values()
         if aggregate_labels is None or state.get("label") in aggregate_labels
+    ]
+    usage_states = [
+        state for state in _STATES.values()
+        if usage_labels is None or state.get("label") in usage_labels
     ]
     combined_tpm_limit = 0
     combined_tpm_remaining = 0.0
@@ -457,10 +465,12 @@ def snapshot(allowed_labels: set[str] | None = None, aggregate_labels: set[str] 
         "events": events[:100],
         "active_requests": sum(int(state.get("in_flight", 0)) for state in capacity_states),
         "known_accounts": len(capacity_states),
-        "total_requests": sum(int(state.get("total_requests", 0)) for state in capacity_states),
-        "total_tokens": sum(int(state.get("total_tokens", 0)) for state in capacity_states),
+        "total_requests": sum(int(state.get("total_requests", 0)) for state in usage_states),
+        "total_tokens": sum(int(state.get("total_tokens", 0)) for state in usage_states),
+        "usage_accounts": len(usage_states),
         "combined_tpm_limit": combined_tpm_limit,
         "combined_tpm_remaining": int(round(combined_tpm_remaining)),
+        "combined_tpm_used": max(0, int(round(combined_tpm_limit - combined_tpm_remaining))),
         "combined_tpm_estimated": capacity_estimated,
         "generated_at": time.time(),
     }
