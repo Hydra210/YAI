@@ -542,7 +542,7 @@ _key_cursor = 0
 _KEY_STATE: dict[str, str] = {}
 _KEY_COOLDOWNS: dict[str, float] = {}
 _KEY_STATE_LOCK = asyncio.Lock()
-MAX_KEY_ATTEMPTS = max(0, int(os.getenv("MAX_GROQ_KEY_ATTEMPTS", "0")))  # 0 = automatically use every healthy key
+# All healthy organizations participate in the live pool; the old attempt cap is retired.
 DEFAULT_RATE_LIMIT_COOLDOWN = max(10, int(os.getenv("GROQ_RATE_LIMIT_COOLDOWN_SECONDS", "60")))
 
 
@@ -581,7 +581,7 @@ def _retry_after_seconds(exc) -> float:
     return float(DEFAULT_RATE_LIMIT_COOLDOWN)
 
 
-log.info("loaded %d independent Groq account key(s); configured key-attempt ceiling: %d (0 = automatic)", len(groq_clients), (MAX_KEY_ATTEMPTS or len(groq_clients)))
+log.info("loaded %d independent Groq organization pool(s); all healthy pools participate in load balancing", len(groq_clients))
 
 
 def key_tag(i: int) -> str:
