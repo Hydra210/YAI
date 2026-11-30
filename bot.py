@@ -1197,11 +1197,6 @@ def _estimate_groq_tokens(messages, tools=None, max_tokens=0) -> int:
     return max(1, int(chars / 3.2) + images * 1200 + max(0, int(max_tokens)))
 
 
-async def _pace_groq_request(messages, tools=None, max_tokens=0) -> float:
-    """Compatibility no-op; capacity is reserved against the selected organization."""
-    return 0.0
-
-
 async def llm_message(messages, *, temperature=1.0, max_tokens=1024, tools=None, tool_choice="auto", model=None, request_delay=0.0):
     use_model = model or MODEL
     # Ordinary conversation doesn't need deep reasoning; reserve medium effort for tool work.
