@@ -72,6 +72,12 @@ class GroqOrganizationPoolTests(unittest.TestCase):
         self.assertEqual(snapshot["pools"][0]["status"], "cancelled")
 
 
+    def test_unknown_provider_limits_show_safe_capacity_without_fake_usage(self):
+        snapshot = groq_monitor.snapshot()
+        self.assertEqual(snapshot["combined_tpm_limit"], 500)
+        self.assertEqual(snapshot["combined_tpm_remaining"], 500)
+        self.assertEqual(snapshot["combined_tpm_used"], 0)
+
     def test_aggregate_capacity_includes_hidden_env_keys_without_listing_them(self):
         async def scenario():
             await groq_monitor.reserve_best(
