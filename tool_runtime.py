@@ -25,7 +25,7 @@ def schema(available_skills: Iterable) -> dict:
         for key, spec in skill.params.items():
             kind = spec.get("type", "string")
             required = " required" if key in skill.required else ""
-            detail = (spec.get("description") or "").strip()
+            detail = " ".join((spec.get("description") or "").split())[:100]
             field = f"{key}:{kind}{required}"
             if spec.get("enum"):
                 field += " [" + "|".join(map(str, spec["enum"])) + "]"
@@ -33,7 +33,8 @@ def schema(available_skills: Iterable) -> dict:
                 field += " — " + detail
             fields.append(field)
         signature = "; ".join(fields) if fields else "no arguments"
-        catalog.append(f"- {skill.name}: {skill.description} Args: {signature}")
+        summary = " ".join((skill.description or "").split())[:200]
+        catalog.append(f"- {skill.name}: {summary} Args: {signature}")
     description = (
         "Yuki's native tool interface. Use this single function to run one or more "
         "of the listed tools. Put steps in execution order; Yuki validates and runs "
