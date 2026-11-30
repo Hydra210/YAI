@@ -1569,7 +1569,7 @@ async def chat(messages, tools, sctx, force: str | None = None) -> str:
         return (msg.content or "").strip()
 
     trace_id = f"{int(time.time() * 1000)}"
-    seen_tool_calls = set()
+    tool_result_cache = {}  # per-reply dedupe cache; never shared across users or turns
     research_started = False
     research_rounds = 0
     # If the person explicitly asks for a file containing researched information,
@@ -1670,17 +1670,15 @@ async def chat(messages, tools, sctx, force: str | None = None) -> str:
                 step_results = []
                 for step in steps:
                     name = step["tool"]
-                    args_key = json.dumps(step["arguments"], sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-                    call_key = (name, args_key)
+                    call_key = tool_runtime.step_key(step)
                     this_round_researched = this_round_researched or name in RESEARCH_SKILL_NAMES
                     if executed_steps >= MAX_CALLS_PER_ROUND:
                         step_results.append(f"{name}: skipped, too many tool operations in one round")
                         continue
-                    if call_key in seen_tool_calls:
-                        step_results.append(f"{name}: skipped, this exact operation already ran earlier in this reply")
-                        log.info("skipping repeated native tool %s(%s)", name, args_key[:120])
+                    if call_key in tool_result_cache:
+                        step_results.append(f"{name}: reused earlier result: {tool_result_cache[call_key]}")
+                        log.info("native tool cache hit name=%s", name)
                         continue
-                    seen_tool_calls.add(call_key)
                     executed_steps += 1
                     started_at = time.monotonic()
                     arg_keys = ",".join(sorted(step["arguments"])) or "none"
@@ -1689,6 +1687,7 @@ async def chat(messages, tools, sctx, force: str | None = None) -> str:
                     result_text = await skills.call_skill(sctx, name, tool_runtime.arguments_json(step))
                     elapsed_ms = round((time.monotonic() - started_at) * 1000)
                     result_text = str(result_text)
+                    tool_result_cache[call_key] = result_text
                     if name in RESEARCH_SKILL_NAMES and result_text and not result_text.startswith(
                         ("every search source failed", "couldn't open", "the person's web-search limit")
                     ):
