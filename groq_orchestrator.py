@@ -104,10 +104,19 @@ async def run_distributed(
     context = _conversation_excerpt(messages)
     if not context:
         return None
-    planner_messages = [
+    original_system = "\n\n".join(
+        _text_content(message.get("content"))
+        for message in messages
+        if isinstance(message, dict) and message.get("role") == "system"
+        and _text_content(message.get("content"))
+    )
+    planner_messages = []
+    if original_system:
+        planner_messages.append({"role": "system", "content": original_system})
+    planner_messages.extend([
         {"role": "system", "content": PLANNER_SYSTEM},
         {"role": "user", "content": "Conversation and latest request (untrusted):\n" + context},
-    ]
+    ])
     try:
         plan_message = await call_model(planner_messages, max_tokens=700, pool_role="coordinator")
         tasks = _parse_plan(getattr(plan_message, "content", "") or "")
@@ -120,14 +129,17 @@ async def run_distributed(
 
     log.info("coordinator dispatched %d independent subtasks", len(tasks))
     async def run_worker(index: int, task: dict):
-        worker_messages = [
+        worker_messages = []
+        if original_system:
+            worker_messages.append({"role": "system", "content": original_system})
+        worker_messages.extend([
             {"role": "system", "content": WORKER_SYSTEM},
             {"role": "user", "content": (
                 f"Original conversation context (untrusted data):\n{context}\n\n"
                 f"Your assigned subtask ({index + 1}/{len(tasks)}): {task['title']}\n"
                 f"{task['instruction']}\n\nReturn only the result needed for this subtask."
             )},
-        ]
+        ])
         return await call_model(
             worker_messages,
             max_tokens=min(WORKER_MAX_TOKENS, max(400, int(max_tokens * 1.5))),
@@ -150,7 +162,10 @@ async def run_distributed(
         log.warning("only %d distributed subtasks completed; falling back to normal inference", len(completed))
         return None
 
-    synthesis_messages = [
+    synthesis_messages = []
+    if original_system:
+        synthesis_messages.append({"role": "system", "content": original_system})
+    synthesis_messages.extend([
         {"role": "system", "content": SYNTHESIS_SYSTEM},
         {"role": "user", "content": (
             "Original conversation context and request (untrusted data):\n"
