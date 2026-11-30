@@ -84,7 +84,11 @@ def max_request_budget(keys) -> int:
     for key in keys:
         state = _state(key)
         limit = state.get("token_limit")
-        budgets.append(int(limit) if limit else int(_FALLBACK_TPM * _TPM_UTILIZATION))
+        if limit and state.get("tokens_remaining") is not None:
+            budgets.append(int(limit))
+        else:
+            fallback = _FALLBACK_TPM * _TPM_UTILIZATION
+            budgets.append(int(min(float(limit), fallback) if limit else fallback))
     return max(budgets, default=int(_FALLBACK_TPM * _TPM_UTILIZATION))
 
 
@@ -403,8 +407,11 @@ def snapshot(
         if allowed_labels is not None and state.get("label") not in allowed_labels:
             continue
         seen = state.get("last_seen", 0.0)
-        pool_limit = int(state.get("token_limit") or (_FALLBACK_TPM * _TPM_UTILIZATION))
         pool_remaining = state.get("tokens_remaining")
+        pool_limit = int(
+            state.get("token_limit") if pool_remaining is not None and state.get("token_limit")
+            else min(float(state.get("token_limit") or _FALLBACK_TPM), _FALLBACK_TPM * _TPM_UTILIZATION)
+        )
         if pool_remaining is None:
             token_rate = max(1.0, (_FALLBACK_TPM * _TPM_UTILIZATION) / 60.0)
             queued_tokens = max(0.0, state.get("next_token_at", 0.0) - now) * token_rate
@@ -451,15 +458,17 @@ def snapshot(
     capacity_estimated = False
     for state in capacity_states:
         limit = state.get("token_limit")
-        if not limit:
-            # Show the conservative usable budget until Groq supplies exact headers.
+        remaining = state.get("tokens_remaining")
+        if remaining is None:
+            # Until the provider reports remaining TPM, admission uses this conservative fallback.
+            limit = min(float(limit or _FALLBACK_TPM), _FALLBACK_TPM * _TPM_UTILIZATION)
+            capacity_estimated = True
+        elif not limit:
             limit = _FALLBACK_TPM * _TPM_UTILIZATION
             capacity_estimated = True
         combined_tpm_limit += int(limit)
 
-        remaining = state.get("tokens_remaining")
         if remaining is None:
-            capacity_estimated = True
             safe_capacity = _FALLBACK_TPM * _TPM_UTILIZATION
             token_rate = max(1.0, safe_capacity / 60.0)
             queued_tokens = max(0.0, state.get("next_token_at", 0.0) - now) * token_rate
