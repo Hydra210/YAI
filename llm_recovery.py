@@ -111,6 +111,22 @@ def failed_generation(exc) -> str:
         return value if isinstance(value, str) else ""
     return ""
 
+def failed_tool_call(exc) -> tuple[str, dict] | None:
+    """Recover a direct skill call rejected by Groq so the app can route it through yuki_tool."""
+    raw = failed_generation(exc).strip()
+    if not raw:
+        return None
+    payload, _ = parse_tool_args(raw)
+    if not isinstance(payload, dict):
+        return None
+    name = payload.get("name") or payload.get("tool")
+    args = payload.get("arguments", {})
+    if isinstance(args, str):
+        args, _ = parse_tool_args(args)
+    if not isinstance(name, str) or not name.strip() or not isinstance(args, dict):
+        return None
+    return name.strip(), args
+
 def salvage_text(exc) -> str:
     text = failed_generation(exc).strip()
     if not text or _TOOL_MARKUP.search(text) or text.startswith(("{", "[", "<")): return ""
