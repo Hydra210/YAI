@@ -454,6 +454,11 @@ async def start_web_server():
             "timeouts": STATS["timeouts"],
             "inflight": len(inflight),
             "last_reply_s_ago": round(now - STATS["last_reply"]) if STATS["last_reply"] else None,
+            "groq_orchestration": {
+                "enabled": bool(min(GROQ_ORCHESTRATOR_KEY_COUNT, max(0, len(GROQ_KEYS) - 1))),
+                "coordinator_accounts": len(_groq_pool_indices("coordinator")),
+                "worker_accounts": len(_groq_pool_indices("worker")),
+            },
         })
 
     def request_token(request) -> str:
