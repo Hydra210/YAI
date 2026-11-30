@@ -26,28 +26,30 @@ class GroqOrchestratorTests(unittest.TestCase):
         ]))
 
     def test_plan_parser_rejects_invalid_or_single_task_plans(self):
-        self.assertEqual(groq_orchestrator._parse_plan("not json"), [])
-        self.assertEqual(groq_orchestrator._parse_plan('{"tasks":[{"title":"one","instruction":"only one"}]}'), [])
+        self.assertIsNone(groq_orchestrator._parse_plan("not json"))
+        self.assertIsNone(groq_orchestrator._parse_plan('{"goal":"one task","tasks":[{"title":"one","instruction":"only one"}]}'))
 
     def test_plan_parser_deduplicates_and_caps_tasks(self):
-        raw = '{"tasks":[' + ",".join(
+        raw = '{"goal":"test goal","tasks":[' + ",".join(
             '{"title":"task %d","instruction":"instruction %d"}' % (i, i)
             for i in range(10)
         ) + ']}'
-        tasks = groq_orchestrator._parse_plan(raw)
-        self.assertEqual(len(tasks), groq_orchestrator.MAX_TASKS)
+        plan = groq_orchestrator._parse_plan(raw)
+        self.assertEqual(len(plan["tasks"]), groq_orchestrator.MAX_TASKS)
 
     def test_distributed_flow_plans_runs_workers_and_synthesizes(self):
         async def scenario():
             calls = {"coordinator": 0, "worker": 0}
+            worker_prompts = []
 
             async def fake_call(messages, *, max_tokens, pool_role):
                 if pool_role == "coordinator":
                     calls["coordinator"] += 1
                     if calls["coordinator"] == 1:
-                        return SimpleNamespace(content='{"tasks":[{"title":"A","instruction":"Do A"},{"title":"B","instruction":"Do B"}]}')
+                        return SimpleNamespace(content='{"goal":"Compare the supplied topic","tasks":[{"title":"A","instruction":"Do A using excerpt A"},{"title":"B","instruction":"Do B using excerpt B"}]}')
                     return SimpleNamespace(content="one coherent final answer")
                 calls["worker"] += 1
+                worker_prompts.append(messages[-1]["content"])
                 return SimpleNamespace(content="result " + str(calls["worker"]))
 
             result = await groq_orchestrator.run_distributed(
@@ -61,6 +63,8 @@ class GroqOrchestratorTests(unittest.TestCase):
             self.assertEqual(result.content, "one coherent final answer")
             self.assertEqual(calls["coordinator"], 2)
             self.assertEqual(calls["worker"], 2)
+            self.assertTrue(all("Original conversation context" not in prompt for prompt in worker_prompts))
+            self.assertTrue(all("Overall goal: Compare the supplied topic" in prompt for prompt in worker_prompts))
 
         asyncio.run(scenario())
 
