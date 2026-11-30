@@ -1,0 +1,30 @@
+name: Native Tool Runtime Tests
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "tool_runtime.py"
+      - "llm_recovery.py"
+      - "tests/test_tool_runtime.py"
+      - ".github/workflows/native-tool-runtime-tests.yml"
+  push:
+    branches: [yuki-native-tool-runtime]
+    paths:
+      - "tool_runtime.py"
+      - "llm_recovery.py"
+      - "tests/test_tool_runtime.py"
+      - ".github/workflows/native-tool-runtime-tests.yml"
+
+jobs:
+  native-tool-runtime:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run native tool runtime tests
+        run: python -m unittest discover -s tests -p 'test_tool_runtime.py' -v
