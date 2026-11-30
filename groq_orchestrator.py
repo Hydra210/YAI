@@ -2,7 +2,7 @@
 
 The coordinator plans bounded, independent subtasks and synthesizes their results.
 Workers never see the planner's private scratchpad; they receive only their assigned
-instruction plus the original conversation context. Tool-bearing and multimodal
+instruction plus only the relevant source excerpts. Tool-bearing and multimodal
 requests stay on the normal single-call path.
 """
 from __future__ import annotations
@@ -108,7 +108,7 @@ def _parse_plan(raw: str) -> dict | None:
             cleaned.append({"title": title, "instruction": instruction})
         if len(cleaned) >= MAX_TASKS:
             break
-    goal = str(data.get("goal", "")).strip()[:3000] if isinstance(data, dict) else ""
+    goal = str(data.get("goal", "")).strip()[:1500] if isinstance(data, dict) else ""
     return {"goal": goal, "tasks": cleaned} if len(cleaned) >= 2 and goal else None
 
 async def run_distributed(
@@ -181,7 +181,7 @@ async def run_distributed(
             continue
         value = (getattr(result, "content", "") or "").strip()
         if value:
-            completed.append({"title": task["title"], "result": value[:12000]})
+            completed.append({"title": task["title"], "result": value[:1800]})
     if len(completed) < 2:
         log.warning("only %d distributed subtasks completed; falling back to normal inference", len(completed))
         return None
