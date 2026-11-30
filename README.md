@@ -285,7 +285,7 @@ Adding keys only works on Render's own web server (`bot.py`), not on the Vercel 
 | `DISCORD_CLIENT_ID` | for dashboard | OAuth2 application/client ID of the bot application |
 | `DISCORD_CLIENT_SECRET` | for dashboard | OAuth2 client secret; keep private |
 | `DISCORD_REDIRECT_URI` | for dashboard | Exactly registered callback URL, ending in `/dashboard/callback` |
-| `GROQ_API_KEYS` | yes | One or more Groq keys, comma separated: `gsk_key1,gsk_key2,gsk_key3`. Yuki rotates through them and skips ones that are rate limited. A single `GROQ_API_KEY` also works. |
+| `GROQ_API_KEYS` | yes | One or more Groq keys from separate organizations, comma separated: `gsk_key1,gsk_key2,gsk_key3`. Yuki load-balances requests across every healthy organization using independent TPM/RPM reservations, with automatic cooldown and failover. A single `GROQ_API_KEY` also works. |
 | `GROQ_MODEL` | no | Groq model name (default `openai/gpt-oss-120b`) |
 | `DATABASE_URL` | **yes** | Postgres connection string. All memory lives here (see Postgres setup). |
 | `DB_POOL_MAX` | no | Max database connections (default `5`) |
