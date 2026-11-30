@@ -537,7 +537,6 @@ def make_client(k: str) -> AsyncGroq:
 
 
 groq_clients = [make_client(k) for k in GROQ_KEYS]
-_key_cursor = 0
 # Runtime health is tracked by a hash of each key, never by the secret itself.
 _KEY_STATE: dict[str, str] = {}
 _KEY_COOLDOWNS: dict[str, float] = {}
@@ -1208,7 +1207,6 @@ async def llm_message(messages, *, temperature=1.0, max_tokens=1024, tools=None,
     # Ordinary conversation doesn't need deep reasoning; reserve medium effort for tool work.
     extra = {"reasoning_effort": "low" if not tools else "medium"} if use_model.startswith("openai/gpt-oss") else {}
     kwargs = {"tools": tools, "tool_choice": tool_choice} if tools else {}
-    global _key_cursor
     last_err = None
     if request_delay > 0:
         await asyncio.sleep(request_delay)
@@ -1219,8 +1217,7 @@ async def llm_message(messages, *, temperature=1.0, max_tokens=1024, tools=None,
     # Skip organizations already known to be invalid, restricted, or cooling down.
     now = time.time()
     eligible = []
-    for offset in range(len(groq_clients)):
-        i = (_key_cursor + offset) % len(groq_clients)
+    for i in range(len(groq_clients)):
         state, until = _key_health(GROQ_KEYS[i])
         if state in {"invalid", "restricted"} or until > now:
             continue
@@ -1240,7 +1237,7 @@ async def llm_message(messages, *, temperature=1.0, max_tokens=1024, tools=None,
             estimated_tokens = _estimate_groq_tokens(messages, tools, expected_output)
 
     # Keep every healthy organization in the pool. reserve_best chooses by live
-    # headroom and in-flight load; the cursor only breaks otherwise-equal ties.
+    # headroom and in-flight load; there is no key-rotation cursor.
     attempts = len(eligible)
     log.info("Groq super-smelter: %d healthy organizations in the active pool (%d configured)",
              attempts, len(groq_clients))
@@ -1249,7 +1246,6 @@ async def llm_message(messages, *, temperature=1.0, max_tokens=1024, tools=None,
         candidate_pools = [(GROQ_KEYS[index], key_tag(index)) for index in remaining]
         selected_position = await groq_monitor.reserve_best(candidate_pools, use_model, estimated_tokens)
         i = remaining.pop(selected_position)
-        _key_cursor = (i + 1) % len(groq_clients)
         key = GROQ_KEYS[i]
         try:
             resp = await _groq_create(i, model=use_model, messages=messages, temperature=temperature,
