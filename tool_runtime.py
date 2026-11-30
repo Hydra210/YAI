@@ -40,7 +40,7 @@ def schema(available_skills: Iterable) -> dict:
         "of the listed tools. Put steps in execution order; Yuki validates and runs "
         "them sequentially, then returns compact results. Use only tool names in the "
         "catalog. Each step has a tool name and an arguments object. Batch independent "
-        "or already-planned steps together; do not invent arguments.\n\n"
+        "or already-planned steps together. Do not batch a step whose arguments depend on an earlier result; wait for that result first. Do not invent arguments.\n\n"
         "AVAILABLE TOOLS:\n" + "\n".join(catalog)
     )
     return {
