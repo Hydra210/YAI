@@ -58,15 +58,18 @@
     const pools = Array.isArray(data.pools) ? data.pools : [];
     const activeCount = Number(data.active_requests || 0);
     const metrics = node('div', 'ops-metrics');
+    const combinedDetail = fmt(data.combined_tpm_limit) + ' TPM across ' + fmt(data.known_accounts) +
+      ' healthy organizations' + (data.combined_tpm_estimated ? ' · includes estimates' : '');
     metrics.append(
-      metric('ACCOUNT POOLS', fmt(data.known_accounts), 'Configured Groq accounts'),
+      metric('HEALTHY ORGS', fmt(data.known_accounts), 'Independent Groq quota pools'),
+      metric('COMBINED TPM LEFT', fmt(data.combined_tpm_remaining), combinedDetail),
       metric('ACTIVE INFERENCES', fmt(activeCount), activeCount ? 'Requests currently in flight' : 'No requests running right now'),
-      metric('TOTAL REQUESTS', fmt(data.total_requests), 'Since this process started'),
+      metric('TOTAL REQUESTS', fmt(data.total_requests), 'Across the active organization pool'),
       metric('TOKENS USED', fmt(data.total_tokens), 'Actual usage reported by Groq')
     );
     page.append(metrics);
     const sectionHead = node('div', 'ops-section-head');
-    sectionHead.append(node('div', '', 'ACCOUNT NETWORK'), node('span', 'ops-section-meta', pools.length + ' pools · refreshes every 3 seconds'));
+    sectionHead.append(node('div', '', 'ACCOUNT NETWORK'), node('span', 'ops-section-meta', pools.length + ' saved-key cards visible · refreshes every 3 seconds'));
     page.append(sectionHead);
     const grid = node('div', 'ops-key-grid');
     if (!pools.length) grid.append(node('div', 'ops-empty', 'No Groq accounts are configured in this runtime.'));
