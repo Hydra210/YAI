@@ -1221,9 +1221,13 @@ async def llm_message(messages, *, temperature=1.0, max_tokens=1024, tools=None,
                 max_tokens=max_tokens, model=use_model, _pool_role=pool_role,
                 _skip_orchestration=True,
             )
-        distributed = await groq_orchestrator.run_distributed(
-            messages, max_tokens=max_tokens, call_model=_orchestration_call
-        )
+        worker_count = len(_groq_pool_indices("worker"))
+        distributed = None
+        if worker_count >= 2:
+            distributed = await groq_orchestrator.run_distributed(
+                messages, max_tokens=max_tokens, call_model=_orchestration_call,
+                max_tasks=worker_count,
+            )
         if distributed is not None:
             return distributed
     # Ordinary conversation doesn't need deep reasoning; reserve medium effort for tool work.
