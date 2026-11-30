@@ -74,6 +74,20 @@ def _emit(level: str, event: str, **fields) -> None:
     getattr(log, level)("%s", json.dumps(payload, separators=(",", ":"), sort_keys=True))
 
 
+def max_request_budget(keys) -> int:
+    """Return the largest safe single-request budget across the supplied organizations.
+
+    This is a per-organization ceiling, not a combined pool ceiling: one completion
+    still runs through one Groq organization.
+    """
+    budgets = []
+    for key in keys:
+        state = _state(key)
+        limit = state.get("token_limit")
+        budgets.append(int(limit) if limit else int(_FALLBACK_TPM * _TPM_UTILIZATION))
+    return max(budgets, default=int(_FALLBACK_TPM * _TPM_UTILIZATION))
+
+
 async def reserve_best(keys, model: str, estimated_tokens: int) -> int:
     """Atomically reserve the healthiest available organization with the most headroom.
 
