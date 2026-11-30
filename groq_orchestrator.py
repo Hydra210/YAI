@@ -174,7 +174,7 @@ async def run_distributed(
             + json.dumps(completed, ensure_ascii=False)
             + "\n\nNow produce the single final response to the original request."
         )},
-    ]
+    ])
     try:
         final = await call_model(synthesis_messages, max_tokens=max_tokens, pool_role="coordinator")
         if (getattr(final, "content", "") or "").strip():
