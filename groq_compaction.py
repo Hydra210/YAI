@@ -84,8 +84,12 @@ def compact_messages(messages, tools=None, output_tokens=0, budget=6500):
 
     system_index = 0 if items and items[0].get("role") == "system" else -1
     latest_user = max((i for i, message in enumerate(items) if message.get("role") == "user"), default=len(items) - 1)
+    protected_start = min(latest_user, max(system_index + 1, len(items) - 6))
+    # Never begin the retained window halfway through a multi-tool response.
+    while protected_start > system_index + 1 and items[protected_start].get("role") == "tool":
+        protected_start -= 1
     while estimate_tokens(items, tools, output_tokens) > budget:
-        latest_user, dropped = _drop_oldest_unit(items, system_index, latest_user)
+        protected_start, dropped = _drop_oldest_unit(items, system_index, protected_start)
         if not dropped:
             break
 
