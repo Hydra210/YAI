@@ -682,11 +682,31 @@ class _Dashboard:
             if status not in {"invalid", "restricted"} and until <= time.time():
                 active_labels.add(label)
         self._still_valid(token, session)
-        return web.json_response(groq_monitor.snapshot(
+        telemetry = groq_monitor.snapshot(
             allowed_labels=saved_labels,
             aggregate_labels=active_labels,
             usage_labels=all_labels,
-        ))
+        )
+        pool_indices = getattr(self.context, "_groq_pool_indices", None)
+        orchestrator_count = int(getattr(self.context, "GROQ_ORCHESTRATOR_KEY_COUNT", 0) or 0)
+        if callable(pool_indices):
+            coordinator_indices = pool_indices("coordinator")
+            worker_indices = pool_indices("worker")
+            healthy = []
+            for index, key in enumerate(keys):
+                status, until = key_health(key) if callable(key_health) else ("unknown", 0.0)
+                healthy.append(status not in {"invalid", "restricted"} and until <= time.time())
+            telemetry["orchestration"] = {
+                "enabled": bool(orchestrator_count and coordinator_indices and worker_indices),
+                "coordinator_accounts": len(coordinator_indices),
+                "healthy_coordinators": sum(1 for i in coordinator_indices if i < len(healthy) and healthy[i]),
+                "worker_accounts": len(worker_indices),
+                "healthy_workers": sum(1 for i in worker_indices if i < len(healthy) and healthy[i]),
+            }
+        else:
+            telemetry["orchestration"] = {"enabled": False, "coordinator_accounts": 0,
+                "healthy_coordinators": 0, "worker_accounts": len(keys), "healthy_workers": len(keys)}
+        return web.json_response(telemetry)
 
     async def guilds(self, request):
         session, ids = await self._identity_and_guilds(request)
