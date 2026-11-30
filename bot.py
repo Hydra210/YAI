@@ -12,6 +12,7 @@ import re
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import discord
 from aiohttp import web
@@ -1538,6 +1539,31 @@ async def _round_request(messages, tools, choice, forced_name, request_delay, al
         kind = f"forced call for {forced_name}" if forced_name else "tool request"
         log.warning("%s rejected by Groq (tool error: %s): %s", kind,
                     llm_recovery.is_tool_error(error), str(error)[:300])
+
+    # Groq sometimes emits a skill's name as the function name even though the
+    # request only advertised yuki_tool. Its 400 response includes the rejected
+    # generation; safely wrap an allow-listed skill call in Yuki's native envelope.
+    recovered_call = llm_recovery.failed_tool_call(first_error)
+    if recovered_call and tools:
+        recovered_name, recovered_args = recovered_call
+        allowed_names = tool_runtime.available_names(tools[0])
+        if recovered_name in allowed_names:
+            wrapped_args = json.dumps(
+                {"steps": [{"tool": recovered_name, "arguments": recovered_args}]},
+                ensure_ascii=False,
+            )
+            log.warning(
+                "Groq emitted direct skill call '%s'; recovering through %s",
+                recovered_name, tool_runtime.TOOL_NAME,
+            )
+            recovered_tool_call = SimpleNamespace(
+                id="groq-direct-call-recovered",
+                function=SimpleNamespace(
+                    name=tool_runtime.TOOL_NAME,
+                    arguments=wrapped_args,
+                ),
+            )
+            return SimpleNamespace(content="", tool_calls=[recovered_tool_call])
 
     if llm_recovery.is_tool_error(first_error) or forced_name:
         try:
