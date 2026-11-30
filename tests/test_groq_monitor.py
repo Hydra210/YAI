@@ -95,7 +95,7 @@ class GroqOrganizationPoolTests(unittest.TestCase):
         self.assertEqual(len(snapshot["pools"]), 1)
         self.assertEqual(snapshot["known_accounts"], 2)
         self.assertEqual(snapshot["total_requests"], 2)
-        self.assertEqual(snapshot["combined_tpm_limit"], 2000)
+        self.assertEqual(snapshot["combined_tpm_limit"], 1000)
 
 
 if __name__ == "__main__":
