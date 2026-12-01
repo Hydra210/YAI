@@ -32,6 +32,7 @@ import editguard
 import llm_recovery
 import pacing
 import groq_monitor
+import groq_error_utils
 import groq_compaction
 import groq_orchestrator
 import safety
@@ -550,6 +551,8 @@ groq_clients = [make_client(k) for k in GROQ_KEYS]
 # Runtime health is tracked by a hash of each key, never by the secret itself.
 _KEY_STATE: dict[str, str] = {}
 _KEY_COOLDOWNS: dict[str, float] = {}
+# Model permission blocks are scoped to one organization + model, never the whole key.
+_MODEL_BLOCKS: set[tuple[str, str]] = set()
 _KEY_STATE_LOCK = asyncio.Lock()
 # All healthy organizations participate in the live pool; the old attempt cap is retired.
 DEFAULT_RATE_LIMIT_COOLDOWN = max(10, int(os.getenv("GROQ_RATE_LIMIT_COOLDOWN_SECONDS", "60")))
@@ -571,6 +574,18 @@ def _set_key_health(key: str, status: str, cooldown: float = 0.0) -> None:
         _KEY_COOLDOWNS[ident] = time.time() + cooldown
     else:
         _KEY_COOLDOWNS.pop(ident, None)
+
+
+def _set_model_blocked(key: str, model: str) -> None:
+    _MODEL_BLOCKS.add((_key_id(key), str(model)))
+
+
+def _clear_model_blocked(key: str, model: str) -> None:
+    _MODEL_BLOCKS.discard((_key_id(key), str(model)))
+
+
+def _is_model_blocked(key: str, model: str) -> bool:
+    return (_key_id(key), str(model)) in _MODEL_BLOCKS
 
 
 def _retry_after_seconds(exc) -> float:
@@ -843,18 +858,28 @@ async def check_key(i: int, client=None, *, key: str | None = None, source: str 
     except NotFoundError:
         status = "model"
     except BadRequestError as e:
-        status = "restricted" if "organization_restricted" in str(e).lower() else "error"
+        if groq_error_utils.is_organization_restricted(e):
+            status = "restricted"
+        elif groq_error_utils.is_model_permission_error(e):
+            _set_model_blocked(key, MODEL)
+            status = "model"
+        else:
+            status = "error"
     except Exception as e:
         code = getattr(e, "status_code", None)
-        message = str(e).lower()
-        if "organization_restricted" in message:
+        if groq_error_utils.is_organization_restricted(e):
             status = "restricted"
         elif code == 401:
             status = "invalid"
+        elif groq_error_utils.is_model_permission_error(e):
+            _set_model_blocked(key, MODEL)
+            status = "model"
         elif code == 403:
             status = "forbidden"
         else:
             status = "error"
+    if status == "ok":
+        _clear_model_blocked(key, MODEL)
     if status in {"ok", "invalid", "restricted", "limited"}:
         _set_key_health(key, status, locals().get("probe_cooldown", DEFAULT_RATE_LIMIT_COOLDOWN) if status == "limited" else 0)
     return {"n": i + 1, "last4": last4, "source": source, "status": status, "ms": round((time.time() - started) * 1000)}
@@ -1245,14 +1270,14 @@ async def llm_message(messages, *, temperature=1.0, max_tokens=1024, tools=None,
     eligible = []
     for i in _groq_pool_indices(_pool_role):
         state, until = _key_health(GROQ_KEYS[i])
-        if state in {"invalid", "restricted"} or until > now:
+        if state in {"invalid", "restricted"} or until > now or _is_model_blocked(GROQ_KEYS[i], use_model):
             continue
         eligible.append(i)
     if not eligible and _pool_role == "coordinator":
         log.warning("reserved coordinator pool has no healthy accounts; temporarily borrowing the worker pool")
         for i in _groq_pool_indices("worker"):
             state, until = _key_health(GROQ_KEYS[i])
-            if state not in {"invalid", "restricted"} and until <= now:
+            if state not in {"invalid", "restricted"} and until <= now and not _is_model_blocked(GROQ_KEYS[i], use_model):
                 eligible.append(i)
     if not eligible:
         disabled = sum(1 for key in GROQ_KEYS if _key_health(key)[0] in {"invalid", "restricted"})
@@ -1299,6 +1324,7 @@ async def llm_message(messages, *, temperature=1.0, max_tokens=1024, tools=None,
             resp = await _groq_create(i, model=use_model, messages=messages, temperature=temperature,
                 max_completion_tokens=max_tokens, extra_body=extra, reserved=True, **kwargs)
             _set_key_health(key, "ok")
+            _clear_model_blocked(key, use_model)
             return resp.choices[0].message
         except RateLimitError as e:
             cooldown = _retry_after_seconds(e)
@@ -1311,9 +1337,18 @@ async def llm_message(messages, *, temperature=1.0, max_tokens=1024, tools=None,
             last_err = e
         except BadRequestError as e:
             status_code = getattr(e, "status_code", None)
-            if "organization_restricted" in str(e).lower():
+            if groq_error_utils.is_organization_restricted(e):
                 _set_key_health(key, "restricted")
-                log.error("%s belongs to a restricted Groq organization and is now disabled", key_tag(i))
+                details = groq_error_utils.details(e)
+                log.error("%s is restricted by Groq (code=%s type=%s message=%s); organization disabled",
+                          key_tag(i), details["code"] or "unknown", details["type"] or "unknown",
+                          groq_error_utils.safe_message(e))
+                last_err = e
+            elif groq_error_utils.is_model_permission_error(e):
+                _set_model_blocked(key, use_model)
+                details = groq_error_utils.details(e)
+                log.warning("%s cannot use model %s (Groq code=%s); skipping this organization for this model",
+                            key_tag(i), use_model, details["code"] or "unknown")
                 last_err = e
             elif status_code == 413:
                 compacted = _trim_messages_for_groq(messages)
@@ -1330,7 +1365,11 @@ async def llm_message(messages, *, temperature=1.0, max_tokens=1024, tools=None,
                 log.error("Groq rejected oversized request; skipping API-key rotation for organization-scoped TPM limit")
                 raise e
             else:
-                log.warning("%s got a non-retryable bad request (model %s, status %s)", key_tag(i), use_model, status_code)
+                details = groq_error_utils.details(e)
+                log.warning("%s got a non-retryable Groq bad request (model=%s status=%s code=%s type=%s message=%s)",
+                            key_tag(i), use_model, status_code,
+                            details["code"] or "unknown", details["type"] or "unknown",
+                            groq_error_utils.safe_message(e))
                 raise
         except NotFoundError:
             raise
@@ -1353,9 +1392,18 @@ async def llm_message(messages, *, temperature=1.0, max_tokens=1024, tools=None,
                 _set_key_health(key, "invalid")
                 log.error("%s rejected authentication and is now disabled", key_tag(i))
                 last_err = e
-            elif getattr(e, "status_code", None) == 403 and "organization_restricted" in str(e).lower():
+            elif groq_error_utils.is_organization_restricted(e):
                 _set_key_health(key, "restricted")
-                log.error("%s belongs to a restricted Groq organization and is now disabled", key_tag(i))
+                details = groq_error_utils.details(e)
+                log.error("%s is restricted by Groq (code=%s type=%s message=%s); organization disabled",
+                          key_tag(i), details["code"] or "unknown", details["type"] or "unknown",
+                          groq_error_utils.safe_message(e))
+                last_err = e
+            elif groq_error_utils.is_model_permission_error(e):
+                _set_model_blocked(key, use_model)
+                details = groq_error_utils.details(e)
+                log.warning("%s cannot use model %s (Groq code=%s); skipping this organization for this model",
+                            key_tag(i), use_model, details["code"] or "unknown")
                 last_err = e
             else:
                 raise
