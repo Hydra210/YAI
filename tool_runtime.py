@@ -137,6 +137,34 @@ def parse_request(raw, allowed_names: set[str]) -> tuple[list[dict] | None, str 
     return normalized, None
 
 
+def normalize_tool_call(function_name: str, raw, allowed_names: set[str]) -> tuple[list[dict] | None, str | None]:
+    """Normalize native and provider-emitted direct skill calls into the same validated envelope."""
+    payload, why = llm_recovery.parse_tool_args(raw)
+    if payload is None:
+        return None, f"invalid tool arguments: {why}"
+
+    if function_name == TOOL_NAME:
+        return parse_request(payload, allowed_names)
+
+    if function_name not in allowed_names:
+        return None, f"tool '{function_name}' is not available in this context"
+
+    # Some Groq responses name the skill directly even though only yuki_tool was advertised.
+    # Accept a valid native envelope only when it contains exactly this one requested skill.
+    if isinstance(payload, dict) and ("steps" in payload or "tool" in payload):
+        steps, error = parse_request(payload, allowed_names)
+        if error:
+            return None, error
+        if len(steps) != 1 or steps[0]["tool"] != function_name:
+            return None, f"direct call '{function_name}' contained a mismatched tool envelope"
+        return steps, None
+
+    return parse_request(
+        {"steps": [{"tool": function_name, "arguments": payload}]},
+        allowed_names,
+    )
+
+
 def step_key(step: dict) -> tuple[str, str]:
     """Stable deduplication key for one operation within a reply."""
     encoded = json.dumps(step["arguments"], sort_keys=True, separators=(",", ":"), ensure_ascii=False)
