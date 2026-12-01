@@ -429,7 +429,8 @@ async def call_skill(ctx: Ctx, name: str, raw_args) -> str:
         return f"bad arguments: {why}. Retry the tool call with a JSON object{_usage_hint(sk)}, or just answer without this tool."
     unknown = [key for key in args if key not in sk.params]
     if unknown:
-        log.info("skill %s: ignoring unknown arguments %s", name, unknown)
+        log.warning("skill %s got unexpected arguments: %s", name, ", ".join(sorted(unknown)))
+        return f"bad arguments: unexpected field(s) {', '.join(sorted(unknown))}{_usage_hint(sk)}"
     args, problems = llm_recovery.coerce_args(sk.params, args)
     missing = [key for key in sk.required if key not in args]
     if problems or missing:
