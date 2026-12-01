@@ -1340,8 +1340,9 @@ async def llm_message(messages, *, temperature=1.0, max_tokens=1024, tools=None,
             if groq_error_utils.is_organization_restricted(e):
                 _set_key_health(key, "restricted")
                 details = groq_error_utils.details(e)
-                log.error("%s is restricted by Groq (code=%s type=%s); organization disabled",
-                          key_tag(i), details["code"] or "unknown", details["type"] or "unknown")
+                log.error("%s is restricted by Groq (code=%s type=%s message=%s); organization disabled",
+                          key_tag(i), details["code"] or "unknown", details["type"] or "unknown",
+                          groq_error_utils.safe_message(e))
                 last_err = e
             elif groq_error_utils.is_model_permission_error(e):
                 _set_model_blocked(key, use_model)
@@ -1394,8 +1395,9 @@ async def llm_message(messages, *, temperature=1.0, max_tokens=1024, tools=None,
             elif groq_error_utils.is_organization_restricted(e):
                 _set_key_health(key, "restricted")
                 details = groq_error_utils.details(e)
-                log.error("%s is restricted by Groq (code=%s type=%s); organization disabled",
-                          key_tag(i), details["code"] or "unknown", details["type"] or "unknown")
+                log.error("%s is restricted by Groq (code=%s type=%s message=%s); organization disabled",
+                          key_tag(i), details["code"] or "unknown", details["type"] or "unknown",
+                          groq_error_utils.safe_message(e))
                 last_err = e
             elif groq_error_utils.is_model_permission_error(e):
                 _set_model_blocked(key, use_model)
