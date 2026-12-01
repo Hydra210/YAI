@@ -1566,9 +1566,9 @@ IMAGE_CONVERT_INTENT = re.compile(r"\b(convert|turn|make|save|export)\b.{0,50}\b
 
 
 FILE_OUTPUT_INTENT = re.compile(
-    r"\\b(?:make|create|write|save|generate|export|put)\\b.{0,100}"
-    r"\\b(?:file|document|\\.txt|\\.md|\\.json|\\.csv|\\.yaml|\\.log)\\b"
-    r"|\\b(?:file|document)\\b.{0,80}\\b(?:with|containing|of|about)\\b",
+    r"\b(?:make|create|write|save|generate|export|put)\b.{0,100}"
+    r"\b(?:file|document|\.txt|\.md|\.json|\.csv|\.yaml|\.log)\b"
+    r"|\b(?:file|document)\b.{0,80}\b(?:with|containing|of|about)\b",
     re.I | re.S,
 )
 
