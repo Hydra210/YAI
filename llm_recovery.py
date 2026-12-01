@@ -125,7 +125,20 @@ def failed_tool_call(exc) -> tuple[str, dict] | None:
         args, _ = parse_tool_args(args)
     if not isinstance(name, str) or not name.strip() or not isinstance(args, dict):
         return None
-    return name.strip(), args
+    name = name.strip()
+
+    # A rejected direct call can itself contain Yuki's native envelope. Unwrap
+    # the single matching step instead of passing {"steps": ...} to the skill.
+    nested_steps = args.get("steps")
+    if isinstance(nested_steps, list) and len(nested_steps) == 1 and isinstance(nested_steps[0], dict):
+        nested = nested_steps[0]
+        nested_name = nested.get("tool")
+        nested_args = nested.get("arguments", {})
+        if nested_name == name and isinstance(nested_args, str):
+            nested_args, _ = parse_tool_args(nested_args)
+        if nested_name == name and isinstance(nested_args, dict):
+            args = nested_args
+    return name, args
 
 def salvage_text(exc) -> str:
     text = failed_generation(exc).strip()

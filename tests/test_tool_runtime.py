@@ -77,6 +77,36 @@ class NativeToolRuntimeTests(unittest.TestCase):
         self.assertEqual(tool_runtime.step_key(left), tool_runtime.step_key(right))
 
 
+    def test_normalizes_direct_skill_call(self):
+        steps, error = tool_runtime.normalize_tool_call(
+            "process_audio", '{"pitch":1.1,"speed":1.2}', {"process_audio"}
+        )
+        self.assertIsNone(error)
+        self.assertEqual(steps, [{
+            "tool": "process_audio",
+            "arguments": {"pitch": 1.1, "speed": 1.2},
+        }])
+
+    def test_normalizes_native_envelope_from_direct_skill_name(self):
+        raw = '{"steps":[{"tool":"process_audio","arguments":{"speed":1.2}}]}'
+        steps, error = tool_runtime.normalize_tool_call(
+            "process_audio", raw, {"process_audio"}
+        )
+        self.assertIsNone(error)
+        self.assertEqual(steps, [{
+            "tool": "process_audio",
+            "arguments": {"speed": 1.2},
+        }])
+
+    def test_rejects_mismatched_direct_skill_envelope(self):
+        raw = '{"steps":[{"tool":"web_search","arguments":{"query":"x"}}]}'
+        steps, error = tool_runtime.normalize_tool_call(
+            "process_audio", raw, {"process_audio", "web_search"}
+        )
+        self.assertIsNone(steps)
+        self.assertIn("mismatched", error)
+
+
 class FailedGroqToolCallRecoveryTests(unittest.TestCase):
     def test_extracts_rejected_direct_skill_call(self):
         error = SimpleNamespace(body={
@@ -96,6 +126,15 @@ class FailedGroqToolCallRecoveryTests(unittest.TestCase):
     def test_ignores_missing_tool_name(self):
         error = SimpleNamespace(body={"error": {"failed_generation": '{"arguments":{}}'}})
         self.assertIsNone(llm_recovery.failed_tool_call(error))
+
+    def test_unwraps_native_envelope_inside_rejected_direct_call(self):
+        error = SimpleNamespace(body={"error": {"failed_generation":
+            '{"name":"process_audio","arguments":{"steps":[{"tool":"process_audio","arguments":{"speed":1.25}}]}}'
+        }})
+        self.assertEqual(
+            llm_recovery.failed_tool_call(error),
+            ("process_audio", {"speed": 1.25}),
+        )
 
 
 if __name__ == "__main__":
