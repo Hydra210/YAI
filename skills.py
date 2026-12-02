@@ -352,9 +352,19 @@ TRIGGERS = {
     ),
     "search": re.compile(
         r"\b(news|headlines?|latest|recent(?:ly)?|currently|right now|today|tonight|this (?:week|month|year)|"
-        r"what(?:'s| is| was) (?:happening|going on|new)|what happened|is (?:that|this|it|he|she|they) (?:true|real|legit|fake)|"
-        r"true or (?:false|fake)|fact[- ]?check|google|look(?:ing)? up|lookup|search(?:ing)? (?:for|up|the)|who won|"
-        r"scores?|release date|price of|how much (?:is|does|are)|when (?:does|is|did)|updates?|trending|rumou?rs?)\b",
+        r"what(?:'s| is| was) (?:happening|going on|new|the plot|the story|the lore)|what happened|"
+        r"is (?:that|this|it|he|she|they) (?:true|real|legit|fake)|true or (?:false|fake)|fact[- ]?check|"
+        r"google|(?:look|check|find|search|dig|read|check) (?:it|this|that|them) up|look(?:ing)? up|lookup|"
+        r"search(?:ing)?(?:\s+(?:for|up|the|about))?|look into|find out|figure out|research|investigat\w*|"
+        r"verify|confirm|double[- ]check|source(?:s)?|according to|is it true|any info on|information about|"
+        r"tell me about|explain (?:the|what|how|why)|who won|scores?|release date|price of|"
+        r"how much (?:is|does|are)|when (?:does|is|did)|updates?|trending|rumou?rs?|"
+        r"who is|who was|who are|what is|what was|what are|where is|where was|when was|why did|why does|"
+        r"how does|how did|how do|which (?:one|game|movie|person|company)|"
+        r"plot of|story of|ending of|lore of|history of|meaning of|origin of|"
+        r"release date|announcement|patch notes|known issue|specifications|specs)\b|"
+        r"\b(?:look it up|look that up|look this up|search the web|search online|look online|"
+        r"can you google|can u google|can you search|can u search|can you find out|can u find out)\b",
         re.I,
     ),
     "web": re.compile(r"https?://|\bwww\.|\b(?:website|webpage|web page|link|url|article|site)\b", re.I),
