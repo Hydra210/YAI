@@ -352,7 +352,7 @@ TRIGGERS = {
     ),
     "search": re.compile(
         r"\b(news|headlines?|latest|recent(?:ly)?|currently|right now|today|tonight|this (?:week|month|year)|"
-        r"what(?:'s| is| was| are)\\b|what(?:'s| is| was) (?:happening|going on|new|the plot|the story|the lore)|what happened|"
+        r"what(?:'s| is| was| are)\b|what(?:'s| is| was) (?:happening|going on|new|the plot|the story|the lore)|what happened|"
         r"is (?:that|this|it|he|she|they) (?:true|real|legit|fake)|true or (?:false|fake)|fact[- ]?check|"
         r"google|(?:look|check|find|search|dig|read|check) (?:it|this|that|them) up|look(?:ing)? up|lookup|"
         r"search(?:ing)?(?:\s+(?:for|up|the|about))?|look into|find out|figure out|research|investigat\w*|"
