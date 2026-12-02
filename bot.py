@@ -1681,16 +1681,16 @@ async def _round_request(messages, tools, choice, forced_name, request_delay, al
 
 
 AUTO_RESEARCH_QUESTION = re.compile(
-    r"^\\s*(?:hey\\b|hi\\b|hello\\b|yo\\b|yoo\\b)?\\s*(?:"
+    r"^\s*(?:hey\b|hi\b|hello\b|yo\b|yoo\b)?\s*(?:"
     r"who|what|when|where|why|how|which|is|are|was|were|did|does|do|can|could|would|will|"
     r"tell me about|explain|describe|find out|look up|look into|research|check if|verify|"
-    r"what(?:'s| is|was)|who(?:'s| is|was)|where(?:'s| is|was))\\b",
+    r"what(?:'s| is|was)|who(?:'s| is|was)|where(?:'s| is|was))\b",
     re.I,
 )
 AUTO_RESEARCH_EXCLUSIONS = re.compile(
-    r"^\\s*(?:what do you think|what's your opinion|how are you|how's it going|"
+    r"^\s*(?:what do you think|what's your opinion|how are you|how's it going|"
     r"what should i do|what do i say|can you help me|do you like|"
-    r"what's up|whats up|wyd|wya)\\b",
+    r"what's up|whats up|wyd|wya)\b",
     re.I,
 )
 
