@@ -67,7 +67,8 @@ MAX_CONCURRENT_REPLIES = int(os.getenv("MAX_CONCURRENT_REPLIES", "4"))
 MAX_TOOL_ROUNDS = 16
 MAX_CALLS_PER_ROUND = 4
 RESEARCH_REQUEST_DELAY_SECONDS = max(0.0, float(os.getenv("RESEARCH_REQUEST_DELAY_SECONDS", "1")))
-MAX_RESEARCH_ROUNDS = max(1, int(os.getenv("MAX_RESEARCH_ROUNDS", "3")))
+# One initial search plus up to three retries. Keep the configured value from reducing this safety floor.
+MAX_RESEARCH_ROUNDS = max(4, int(os.getenv("MAX_RESEARCH_ROUNDS", "4")))
 RESEARCH_SKILL_NAMES = {"web_search", "fetch_url"}
 MULTI_MESSAGE_MARKER = "\n<YUKI_NEXT_MESSAGE>\n"
 MULTI_MESSAGE_RE = re.compile(r"<\s*YUKI_NEXT_MESSAGE\s*>|\[\[\s*YUKI_NEXT_MESSAGE\s*\]\]", re.I)
@@ -287,6 +288,14 @@ Context rules:
 - Use a term naturally only when it genuinely fits; understanding it is more important than using it.
 - Never use slang to insult, harass, or target someone.\n- If someone uses slang, interpret it by context instead of treating it like broken English.
 - Do not ask for clarification unless the meaning is genuinely impossible to infer.
+
+Research and accuracy rules:
+- Do not make up factual details, names, plot points, dates, quotes, statistics, release information, or claims just to sound confident.
+- If a question asks about factual information that is niche, unfamiliar, specific, current, or not clearly established in the conversation, use web_search before answering, even if the person did not explicitly say "look it up".
+- If you are unsure whether a factual claim is correct, search first. Treat the search results as evidence, compare sources, and distinguish confirmed facts from uncertain or conflicting information.
+- For an explicit request to look something up, research it rather than answering from memory.
+- If web_search fails or returns no useful evidence, retry with a differently worded query or a more specific angle, up to four total search attempts for the same question (the first attempt plus three retries).
+- After all four attempts fail, say plainly that you couldn't verify/find the answer. Never fill the gap by guessing. If only partial evidence exists, clearly say what you could and could not confirm.
 
 Relationship memory:
 - You remember how each person talks, what they usually do, and how they treat you.
@@ -1671,6 +1680,31 @@ async def _round_request(messages, tools, choice, forced_name, request_delay, al
     return _Reply(salvage or TOOL_FAIL_REPLY)
 
 
+AUTO_RESEARCH_QUESTION = re.compile(
+    r"^\\s*(?:hey\\b|hi\\b|hello\\b|yo\\b|yoo\\b)?\\s*(?:"
+    r"who|what|when|where|why|how|which|is|are|was|were|did|does|do|can|could|would|will|"
+    r"tell me about|explain|describe|find out|look up|look into|research|check if|verify|"
+    r"what(?:'s| is|was)|who(?:'s| is|was)|where(?:'s| is|was))\\b",
+    re.I,
+)
+AUTO_RESEARCH_EXCLUSIONS = re.compile(
+    r"^\\s*(?:what do you think|what's your opinion|how are you|how's it going|"
+    r"what should i do|what do i say|can you help me|do you like|"
+    r"what's up|whats up|wyd|wya)\\b",
+    re.I,
+)
+
+
+def _should_auto_research(user_text: str) -> bool:
+    text = " ".join((user_text or "").split()).strip()
+    if len(text) < 8 or AUTO_RESEARCH_EXCLUSIONS.search(text):
+        return False
+    if skills.TRIGGERS["search"].search(text):
+        return True
+    # Natural factual questions get a search tool even without explicit search wording.
+    return bool("?" in text and AUTO_RESEARCH_QUESTION.search(text))
+
+
 async def chat(messages, tools, sctx, force: str | None = None) -> str:
     """One reply. A failed tool call should not take the whole reply down."""
     if not tools:
@@ -1680,10 +1714,16 @@ async def chat(messages, tools, sctx, force: str | None = None) -> str:
             msg = await _plain_reply(messages, 0.0)
         return (msg.content or "").strip()
 
+    # Automatically research factual questions, not just messages containing "search" keywords.
+    available = tool_runtime.available_names(tools[0])
+    if force is None and "web_search" in available and _should_auto_research(getattr(sctx, "user_text", "")):
+        force = "web_search"
+        log.info("automatic research selected from factual-question heuristic")
     trace_id = f"{int(time.time() * 1000)}"
     tool_result_cache = {}  # per-reply dedupe cache; never shared across users or turns
     research_started = False
     research_rounds = 0
+    retry_research = False
     # If the person explicitly asks for a file containing researched information,
     # don't let the model stop after searching: force the file tool as the next action.
     file_requested = bool(FILE_OUTPUT_INTENT.search(getattr(sctx, "user_text", "") or ""))
@@ -1714,6 +1754,22 @@ async def chat(messages, tools, sctx, force: str | None = None) -> str:
                 choice = {"type": "function", "function": {"name": tool_runtime.TOOL_NAME}}
                 forced_name = force
                 log.info("forcing skill %s through native runtime", force)
+        if retry_research and not last and not research_limit_reached:
+            search_skill = skills.SKILLS.get("web_search")
+            if search_skill and tools and "web_search" in tool_runtime.available_names(tools[0]):
+                round_tools = [tool_runtime.schema([search_skill])]
+                choice = {"type": "function", "function": {"name": tool_runtime.TOOL_NAME}}
+                forced_name = "web_search"
+                retry_research = False
+                messages.append({
+                    "role": "system",
+                    "content": (
+                        "The previous web search failed. Retry the same question now using web_search, but change "
+                        "the wording or search angle. This is a retry, not permission to guess. If it fails again, "
+                        "another retry will be available until four total attempts have been made."
+                    ),
+                })
+                log.info("tool_trace=%s forcing web_search retry %d/%d", trace_id, research_rounds + 1, MAX_RESEARCH_ROUNDS)
 
         log.info("tool_trace=%s round=%d request tools=%d forced=%s choice=%s",
                  trace_id, round_no + 1, len(round_tools), forced_name or "none",
@@ -1771,6 +1827,7 @@ async def chat(messages, tools, sctx, force: str | None = None) -> str:
         })
         this_round_researched = False
         research_succeeded = False
+        research_failed_this_round = False
         file_created = False
         executed_steps = 0
         allowed_for_round = tool_runtime.available_names(tools[0]) if tools else set()
@@ -1787,7 +1844,10 @@ async def chat(messages, tools, sctx, force: str | None = None) -> str:
                     if executed_steps >= MAX_CALLS_PER_ROUND:
                         step_results.append(f"{name}: skipped, too many tool operations in one round")
                         continue
-                    if call_key in tool_result_cache:
+                    if call_key in tool_result_cache and not (
+                        name == "web_search"
+                        and tool_result_cache[call_key].startswith("every search source failed")
+                    ):
                         cached_result = tool_result_cache[call_key]
                         step_results.append(f"{name}: reused earlier result: {cached_result}")
                         if name in RESEARCH_SKILL_NAMES and cached_result and not cached_result.startswith(
@@ -1806,7 +1866,10 @@ async def chat(messages, tools, sctx, force: str | None = None) -> str:
                     result_text = await skills.call_skill(sctx, name, tool_runtime.arguments_json(step))
                     elapsed_ms = round((time.monotonic() - started_at) * 1000)
                     result_text = str(result_text)
-                    tool_result_cache[call_key] = result_text
+                    if name == "web_search" and result_text.startswith("every search source failed"):
+                        research_failed_this_round = True
+                    else:
+                        tool_result_cache[call_key] = result_text
                     if name in RESEARCH_SKILL_NAMES and result_text and not result_text.startswith(
                         ("every search source failed", "couldn't open", "the person's web-search limit")
                     ):
@@ -1828,6 +1891,7 @@ async def chat(messages, tools, sctx, force: str | None = None) -> str:
         if this_round_researched:
             research_started = True
             research_rounds += 1
+            retry_research = research_failed_this_round and research_rounds < MAX_RESEARCH_ROUNDS
             if file_requested and research_succeeded and not file_created:
                 file_creation_pending = True
             elif file_created:
