@@ -3444,7 +3444,7 @@ async def on_message(message: discord.Message):
             log.exception("rule check failed")
             broken = None
         if broken:
-            spawn(mod.enforce(message, broken))  # the AI is only used to word the reminder
+            spawn(mod.enforce(message, broken, silent=pilot_control.is_active))  # the AI is only used to word the reminder
             return
     # Manual Pilot captures incoming chat and suspends all conversational automation.
     if pilot_active or pilot_control.is_active():
