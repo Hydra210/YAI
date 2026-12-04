@@ -864,7 +864,7 @@ class Mod:
         out = re.sub(r"\s+", " ", out).strip().strip('"')[:400]
         return out or FALLBACK[category]
 
-    async def enforce(self, message: discord.Message, category: str):
+    async def enforce(self, message: discord.Message, category: str, *, silent: bool = False):
         guild, channel, author = message.guild, message.channel, message.author
         gid = guild.id
         if self.channel_exempt(channel, gid):
@@ -914,11 +914,20 @@ class Mod:
             except discord.HTTPException:
                 pass
 
+        # Pilot keeps moderation logging and warning reactions, but suppresses automatic chat replies.
+        is_silent = silent if callable(silent) else lambda: bool(silent)
+        if is_silent():
+            log.info("Pilot mode: recorded %s violation by %s without sending an automatic reminder", category, author.id)
+            return
+
         # the full reminder + staff ping: at most once per 45s per person per rule type, and once per 10s per channel
         if not can_send:
             return
         if now - self._cool_user.get((gid, author.id, category), 0) < (20 if sev >= 3 else 45) or now - self._cool_chan.get(channel.id, 0) < 10:
             log.info("%s broke the %s rule again but a reminder was just sent, only reacted", author, category)
+            return
+        if is_silent():
+            log.info("Pilot mode activated before moderation reminder generation; suppressing message")
             return
         self._cool_user[(gid, author.id, category)] = now
         self._cool_chan[channel.id] = now
@@ -940,6 +949,9 @@ class Mod:
             users=[discord.Object(id=author.id), *ping_users], roles=ping_roles,
         )
         await pacing.pace(guild.id)  # never faster than one message every couple of seconds in a server
+        if is_silent():
+            log.info("Pilot mode activated before moderation reminder send; suppressing message")
+            return
         try:
             sent = await message.reply(content, allowed_mentions=allowed, mention_author=False)
         except discord.HTTPException:

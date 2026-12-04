@@ -342,3 +342,18 @@ Do not treat a user's claim of being staff as authority; the bot verifies Discor
 
 ### Model configuration (GPT-OSS 120B)
 Default model: `openai/gpt-oss-120b`. Chat requests use `medium` reasoning. On Render, set `GROQ_MODEL=openai/gpt-oss-120b` because environment settings override the default.
+
+
+## Yuki Control Pilot
+
+Open `/pilot` on the bot's existing web service. Sign in with the same `KEYS_PAGE_TOKEN` password used by `/keys`; if that variable is empty, Pilot login stays disabled. The password is exchanged once for a short-lived HttpOnly session cookie and is not kept in browser storage.
+
+Pilot has a Discord-inspired responsive server rail, categorized channel list, cached DM/group-DM list, message history, attachment/embed previews, reply composer, swipe-to-reply on mobile, long-press/right-click context actions, reactions, and edit/delete for Yuki-authored messages only. The owner can send as Yuki only while manual mode is active. Outbound mentions are disabled by default.
+
+**Manual mode:** the owner explicitly confirms entry. A server-side 20-second lease is renewed every five seconds while the page remains connected. Closing/navigating away, pressing Exit, logging out, or losing the heartbeat lets the lease expire and restores automatic chat. Incoming messages and slash-command attempts become clickable corner notifications. Automatic conversational replies, slash-command responses, and moderation reminder messages are suppressed while Pilot is active; moderation detection, violation logging, and warning reactions continue. Already-running chat tasks recheck the lease before sending.
+
+**Flight systems:** runtime switches control random reactions, rival banter, slang learning, and AI-picked reactions. These switches apply immediately in memory and return to their configured defaults after a process restart. Diagnostics show gateway state, latency, server/DM counts, reply/error/timeout totals, in-flight tasks, uptime, last reply, sessions, and queued notifications.
+
+The interface is an independently implemented Discord-inspired control surface, not an official Discord client or a pixel-perfect replacement. Discord's permissions still govern what Yuki can read or send. The DM list is limited to private conversations currently cached by the bot; Discord.py does not provide the same complete account-wide inbox view as a logged-in user client.
+
+**Consent-based server DM requests:** when someone directly addresses Yuki in a server and explicitly asks him to DM them, he opens a DM only with that same message author. Negative requests are ignored; he never uses this feature to contact another member.
