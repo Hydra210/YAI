@@ -30,6 +30,28 @@ def is_active() -> bool:
     return ACTIVE is not None
 
 
+def notify_interaction(interaction: discord.Interaction) -> None:
+    if not is_active():
+        return
+    user = interaction.user
+    channel = interaction.channel
+    guild = interaction.guild
+    command = getattr(interaction, "command", None)
+    name = getattr(command, "qualified_name", "application command")
+    NOTIFICATIONS.append({
+        "id": str(interaction.id),
+        "channel_id": str(interaction.channel_id or 0),
+        "guild_id": str(guild.id) if guild else None,
+        "guild": guild.name if guild else "Direct Messages",
+        "channel": getattr(channel, "name", "direct-message"),
+        "author": {"id": str(user.id), "name": user.display_name,
+                   "avatar": str(user.display_avatar.url)},
+        "content": "/" + name,
+        "created_at": interaction.created_at.isoformat(),
+    })
+    del NOTIFICATIONS[:-MAX_NOTIFICATIONS]
+
+
 def notify(message: discord.Message) -> None:
     if not is_active() or message.author.bot:
         return
@@ -152,6 +174,7 @@ def setup_pilot(app: web.Application, context) -> None:
         token = request.cookies.get(cookie, "")
         if is_active() and ACTIVE.get("session") != token:
             return web.json_response({"error": "another pilot session is active"}, status=409)
+        NOTIFICATIONS.clear()
         ACTIVE = {"session": token, "until": time.monotonic() + LEASE_SECONDS}
         return web.json_response({"ok": True, "active": True})
 
@@ -193,7 +216,7 @@ def setup_pilot(app: web.Application, context) -> None:
             return web.json_response({"error": "server unavailable"}, status=404)
         me = guild.me
         rows = []
-        for channel in guild.channels:
+        for channel in list(guild.channels) + list(guild.threads):
             if not isinstance(channel, (discord.TextChannel, discord.Thread)):
                 continue
             if me and not channel.permissions_for(me).view_channel:
