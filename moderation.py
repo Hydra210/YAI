@@ -926,6 +926,9 @@ class Mod:
         if now - self._cool_user.get((gid, author.id, category), 0) < (20 if sev >= 3 else 45) or now - self._cool_chan.get(channel.id, 0) < 10:
             log.info("%s broke the %s rule again but a reminder was just sent, only reacted", author, category)
             return
+        if is_silent():
+            log.info("Pilot mode activated before moderation reminder generation; suppressing message")
+            return
         self._cool_user[(gid, author.id, category)] = now
         self._cool_chan[channel.id] = now
 
