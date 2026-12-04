@@ -864,7 +864,7 @@ class Mod:
         out = re.sub(r"\s+", " ", out).strip().strip('"')[:400]
         return out or FALLBACK[category]
 
-    async def enforce(self, message: discord.Message, category: str):
+    async def enforce(self, message: discord.Message, category: str, *, silent: bool = False):
         guild, channel, author = message.guild, message.channel, message.author
         gid = guild.id
         if self.channel_exempt(channel, gid):
@@ -913,6 +913,11 @@ class Mod:
                 await message.add_reaction("\u26a0\ufe0f")
             except discord.HTTPException:
                 pass
+
+        # Pilot keeps moderation logging and warning reactions, but suppresses automatic chat replies.
+        if silent:
+            log.info("Pilot mode: recorded %s violation by %s without sending an automatic reminder", category, author.id)
+            return
 
         # the full reminder + staff ping: at most once per 45s per person per rule type, and once per 10s per channel
         if not can_send:
