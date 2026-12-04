@@ -1,9 +1,13 @@
 import asyncio
+import sys
+from pathlib import Path
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import pilot_control
 
