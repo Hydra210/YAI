@@ -1,0 +1,6 @@
+{
+  "routes": [
+    { "path": "/", "title": "Yuki Pilot Control Panel" },
+    { "path": "/pilot", "title": "Yuki Pilot Control Panel" }
+  ]
+}

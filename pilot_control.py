@@ -14,6 +14,7 @@ import re
 import secrets
 import time
 from urllib.parse import urlsplit
+from pathlib import Path
 from aiohttp import web
 import discord
 
@@ -192,14 +193,16 @@ def setup_pilot(app: web.Application, context) -> None:
         return item
 
     async def page(_request):
-        return web.Response(text=PILOT_HTML, content_type="text/html",
-                            headers={
-                                "Cache-Control": "no-store",
-                                "X-Content-Type-Options": "nosniff",
-                                "Referrer-Policy": "no-referrer",
-                                "X-Frame-Options": "DENY",
-                                "Content-Security-Policy": "default-src 'none'; img-src 'self' https://cdn.discordapp.com https://media.discordapp.net; media-src 'self' https://cdn.discordapp.com https://media.discordapp.net; style-src 'self' 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; form-action 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'",
-                            })
+        index = Path(__file__).parent / "web" / "pilot-ui" / "index.html"
+        if not index.is_file():
+            return web.Response(text="Pilot UI build is missing", status=503)
+        return web.FileResponse(index, headers={
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+            "Referrer-Policy": "no-referrer",
+            "X-Frame-Options": "DENY",
+            "Content-Security-Policy": "default-src 'none'; img-src 'self' https://cdn.discordapp.com https://media.discordapp.net; media-src 'self' https://cdn.discordapp.com https://media.discordapp.net; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'",
+        })
 
     login_failures: dict[str, list[float]] = {}
 
@@ -246,15 +249,16 @@ def setup_pilot(app: web.Application, context) -> None:
         return response
 
     async def status(request):
-        require(request)
+        item = require(request)
         return web.json_response({
+            "csrf": item["csrf"],
             "active": is_active(),
             "lease_seconds": max(0, int(ACTIVE["until"] - time.monotonic())) if ACTIVE else 0,
             "notifications": len(NOTIFICATIONS),
             "bot_ready": client.is_ready(),
             "guild_count": len(client.guilds),
             "owned": bool(ACTIVE and ACTIVE.get("session") == request.cookies.get(cookie, "")),
-        })
+        }, headers={"Cache-Control": "no-store"})
 
     async def start(request):
         require(request)
@@ -667,6 +671,7 @@ def setup_pilot(app: web.Application, context) -> None:
         return web.json_response({"notifications": items[-80:]})
 
     app._client_max_size = min(app._client_max_size, MAX_BODY)
+    app.router.add_static("/pilot/assets/", str(Path(__file__).parent / "web" / "pilot-ui" / "assets"), show_index=False)
     app.router.add_get("/pilot", page)
     app.router.add_post("/pilot/api/login", login)
     app.router.add_post("/pilot/api/logout", logout)
