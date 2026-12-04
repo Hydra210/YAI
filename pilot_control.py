@@ -83,6 +83,13 @@ def setup_pilot(app: web.Application, context) -> None:
                 raise web.HTTPForbidden(text="request verification failed")
         return item
 
+    def require_active(request: web.Request):
+        item = require(request)
+        token = request.cookies.get(cookie, "")
+        if not is_active() or not ACTIVE or ACTIVE.get("session") != token:
+            raise web.HTTPConflict(text="enter Yuki Pilot mode before sending as Yuki")
+        return item
+
     async def page(_request):
         return web.Response(text=PILOT_HTML, content_type="text/html",
                             headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY"})
@@ -101,6 +108,8 @@ def setup_pilot(app: web.Application, context) -> None:
         try:
             body = await request.json()
         except Exception:
+            return web.json_response({"error": "invalid request"}, status=400)
+        if not isinstance(body, dict):
             return web.json_response({"error": "invalid request"}, status=400)
         supplied = body.get("password", "")
         if not isinstance(supplied, str) or len(supplied) > 512 or not hmac.compare_digest(supplied, password):
@@ -240,7 +249,7 @@ def setup_pilot(app: web.Application, context) -> None:
         return web.json_response({"messages": rows, "channel_id": str(cid)})
 
     async def send(request):
-        require(request)
+        require_active(request)
         try:
             body = await request.json()
             cid = int(body.get("channel_id"))
@@ -319,7 +328,7 @@ def setup_pilot(app: web.Application, context) -> None:
         })
 
     async def message_action(request):
-        require(request)
+        require_active(request)
         try:
             body = await request.json()
             cid, mid = int(body.get("channel_id")), int(body.get("message_id"))
@@ -464,7 +473,7 @@ function setReply(id,name,content){replyTo=id;$("replying").textContent="Replyin
 function showContext(el,m){
  const c=$("context");c.replaceChildren();
  const actions=[["Reply",()=>setReply(m.id,m.author.name,m.content)],["Add reaction · 💀",()=>runMessageAction(m,"react",null,"💀")],["Add reaction · 😂",()=>runMessageAction(m,"react",null,"😂")],["Add reaction · 👍",()=>runMessageAction(m,"react",null,"👍")],["Copy text",()=>navigator.clipboard.writeText(m.content||"")],["Exit Yuki Pilot",()=>stopPilot()]];
- if(m.is_yuki){actions.splice(4,0,["Edit message",async()=>{const value=prompt("Edit Yuki's message",m.content||"");if(value!==null)await runMessageAction(m,"edit",value)}],["Delete message",()=>{if(confirm("Delete this Yuki message?"))runMessageAction(m,"delete")}])}
+ if(m.is_yuki){actions.splice(4,0,["Edit message",async()=>{const value=prompt("Edit Yuki's message",m.content||"");if(value!==null)await runMessageAction(m,"edit",value)}],["Delete message",()=>{if(window.confirm("Delete this Yuki message?"))runMessageAction(m,"delete")}])}
  actions.push(["Close",()=>c.classList.add("hidden")]);
  for(const [label,fn] of actions){const b=document.createElement("button");b.textContent=label;b.onclick=()=>{fn();c.classList.add("hidden")};c.append(b)}
  const r=el.getBoundingClientRect();c.style.left=Math.min(r.left,innerWidth-175)+"px";c.style.top=Math.min(r.bottom,innerHeight-220)+"px";c.classList.remove("hidden")
