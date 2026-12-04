@@ -1034,7 +1034,10 @@ async def run(fn, *args):
 class PilotAwareCommandTree(app_commands.CommandTree):
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         # Slash commands must not produce automatic replies while the owner is piloting.
-        return not pilot_control.is_active()
+        if pilot_control.is_active():
+            pilot_control.notify_interaction(interaction)
+            return False
+        return True
 
     async def on_error(self, interaction: discord.Interaction, error: Exception) -> None:
         if pilot_control.is_active():
