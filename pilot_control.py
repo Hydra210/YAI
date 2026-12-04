@@ -46,15 +46,22 @@ def notify(message: discord.Message) -> None:
     del NOTIFICATIONS[:-MAX_NOTIFICATIONS]
 
 
-def setup_pilot(app: web.Application, client: discord.Client) -> None:
+def setup_pilot(app: web.Application, context) -> None:
+    client: discord.Client = context.client
     password = __import__("os").environ.get("KEYS_PAGE_TOKEN", "").strip()
     sessions = SESSIONS
     cookie = "yuki_pilot_session"
 
     def csrf_ok(request: web.Request) -> bool:
-        origin = request.headers.get("Origin", "")
-        expected = f"{request.scheme}://{request.host}"
-        return bool(origin and hmac.compare_digest(origin.rstrip("/"), expected.rstrip("/")))
+        # Render terminates TLS before forwarding to aiohttp, so compare the
+        # canonical host and require HTTPS externally rather than trusting X-Forwarded-*.
+        try:
+            origin = urlsplit(request.headers.get("Origin", ""))
+            local = request.host.split(":", 1)[0] in ("localhost", "127.0.0.1")
+            return bool(origin.netloc and hmac.compare_digest(origin.netloc, request.host)
+                        and origin.scheme == ("http" if local else "https"))
+        except ValueError:
+            return False
 
     def session(request: web.Request):
         token = request.cookies.get(cookie, "")
@@ -250,6 +257,57 @@ def setup_pilot(app: web.Application, client: discord.Client) -> None:
             return web.json_response({"error": "Discord refused to send this message"}, status=403)
         return web.json_response({"ok": True, "message_id": str(sent.id)})
 
+    feature_defaults = {
+        "reactions": ("REACT_CHANCE", 0.2, "float"),
+        "rival_roasts": ("ROAST_CHANCE", 0.15, "float"),
+        "slang_learning": ("slang.CHECK_CHANCE", 0.12, "float"),
+        "ai_reactions": ("REACT_USE_AI", True, "bool"),
+    }
+
+    def get_feature(key):
+        attr, default, kind = feature_defaults[key]
+        target = context
+        parts = attr.split(".")
+        for part in parts[:-1]:
+            target = getattr(target, part)
+        value = getattr(target, parts[-1], default)
+        return bool(value) if kind == "bool" else float(value) > 0
+
+    def set_feature(key, enabled):
+        attr, default, kind = feature_defaults[key]
+        target = context
+        parts = attr.split(".")
+        for part in parts[:-1]:
+            target = getattr(target, part)
+        setattr(target, parts[-1], bool(enabled) if kind == "bool" else (default if enabled else 0.0))
+
+    async def features(request):
+        require(request)
+        return web.json_response({"features": {key: get_feature(key) for key in feature_defaults}})
+
+    async def feature_update(request):
+        require(request)
+        try:
+            body = await request.json()
+            key, enabled = body.get("key"), body.get("enabled")
+        except Exception:
+            return web.json_response({"error": "invalid request"}, status=400)
+        if key not in feature_defaults or type(enabled) is not bool:
+            return web.json_response({"error": "unknown feature or invalid value"}, status=400)
+        set_feature(key, enabled)
+        return web.json_response({"ok": True, "key": key, "enabled": get_feature(key)})
+
+    async def diagnostics(request):
+        require(request)
+        stats = getattr(context, "STATS", {})
+        return web.json_response({
+            "ready": client.is_ready(), "latency_ms": round(client.latency * 1000) if client.latency == client.latency else None,
+            "guilds": len(client.guilds), "cached_private_channels": len(client.private_channels),
+            "replies": stats.get("replies", 0), "errors": stats.get("errors", 0),
+            "timeouts": stats.get("timeouts", 0), "inflight": len(getattr(context, "inflight", ())),
+            "pilot_active": is_active(), "pending_notifications": len(NOTIFICATIONS),
+        })
+
     async def notification_list(request):
         require(request)
         after = request.query.get("after", "")
@@ -260,6 +318,9 @@ def setup_pilot(app: web.Application, client: discord.Client) -> None:
     app.router.add_post("/pilot/api/login", login)
     app.router.add_post("/pilot/api/logout", logout)
     app.router.add_get("/pilot/api/status", status)
+    app.router.add_get("/pilot/api/features", features)
+    app.router.add_post("/pilot/api/feature", feature_update)
+    app.router.add_get("/pilot/api/diagnostics", diagnostics)
     app.router.add_post("/pilot/api/start", start)
     app.router.add_post("/pilot/api/heartbeat", heartbeat)
     app.router.add_post("/pilot/api/stop", stop)
