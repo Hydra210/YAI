@@ -92,7 +92,21 @@ def test_indicator_toggles_and_typing_cache(monkeypatch):
     now[0] = 110.0
     assert pilot_control.typing_in_channel("77") == []
     assert pilot_control.indicator_enabled("thinking") is True
-    pilot_control.INDICATORS["thinking"] = False
+
+    class FakeStatus:
+        id = 1234
+        deleted = False
+        async def delete(self):
+            self.deleted = True
+
+    async def disable_indicator():
+        status = FakeStatus()
+        pilot_control.register_indicator(status, "thinking")
+        await pilot_control.set_indicator("thinking", False)
+        assert status.deleted is True
+        assert str(status.id) not in pilot_control.ACTIVE_INDICATORS
+
+    asyncio.run(disable_indicator())
     assert pilot_control.indicator_enabled("thinking") is False
 
 
