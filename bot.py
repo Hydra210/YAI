@@ -1060,6 +1060,7 @@ class YukiClient(discord.Client):
 
 intents = discord.Intents.default()
 intents.message_content = True
+intents.typing = True
 # people can be pinged (that's how real @name pings work), but never roles / @everyone unless code asks for it explicitly
 client = YukiClient(
     intents=intents,
