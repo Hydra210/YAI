@@ -56,6 +56,7 @@ import discord
 import about
 import llm_recovery
 import safety
+import pilot_control
 
 try:
     from PIL import Image, ImageDraw, ImageFont, ImageSequence
@@ -2179,17 +2180,26 @@ async def _search_searxng(base: str, query: str, recent: bool) -> list:
 async def _show_searching_status(ctx: Ctx) -> None:
     """Swap Yuki's temporary thinking animation for the web-search animation."""
     status_message = getattr(ctx, "status_message", None)
-    if status_message is None:
+    if not pilot_control.indicator_enabled("searching_web"):
         return
     path = Path(__file__).with_name("Media") / "searching_web.gif"
     if not path.is_file():
         log.warning("searching GIF is missing at %s", path)
         return
     try:
-        await status_message.edit(
-            attachments=[discord.File(path, filename="searching_web.gif")],
-            embed=None,
-        )
+        if status_message is None:
+            status_message = await ctx.channel.send(
+                file=discord.File(path, filename="searching_web.gif"),
+                allowed_mentions=discord.AllowedMentions.none(),
+            )
+            ctx.status_message = status_message
+        else:
+            await status_message.edit(
+                attachments=[discord.File(path, filename="searching_web.gif")],
+                embed=None,
+            )
+        pilot_control.unregister_indicator(status_message.id)
+        pilot_control.register_indicator(status_message, "searching_web")
     except Exception:
         log.warning("couldn't switch to searching GIF status", exc_info=True)
 

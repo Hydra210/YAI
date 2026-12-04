@@ -19,6 +19,9 @@ import discord
 SESSIONS: dict[str, dict] = {}
 ACTIVE: dict | None = None
 NOTIFICATIONS: list[dict] = []
+INDICATORS = {"thinking": True, "searching_web": True}
+ACTIVE_INDICATORS: dict[str, tuple[str, object]] = {}
+TYPING_USERS: dict[str, dict[str, dict]] = {}
 LEASE_SECONDS = 20
 MAX_NOTIFICATIONS = 150
 MAX_BODY = 16_384
@@ -29,6 +32,63 @@ def is_active() -> bool:
     if ACTIVE and ACTIVE.get("until", 0) <= time.monotonic():
         ACTIVE = None
     return ACTIVE is not None
+
+
+def indicator_enabled(kind: str) -> bool:
+    return bool(INDICATORS.get(kind, False))
+
+
+def register_indicator(message: discord.Message, kind: str) -> None:
+    if message is not None:
+        ACTIVE_INDICATORS[str(message.id)] = (kind, message)
+
+
+def unregister_indicator(message_id: int | str) -> None:
+    ACTIVE_INDICATORS.pop(str(message_id), None)
+
+
+async def set_indicator(kind: str, enabled: bool) -> None:
+    if kind not in INDICATORS:
+        raise ValueError("unknown indicator")
+    INDICATORS[kind] = bool(enabled)
+    if enabled:
+        return
+    for message_id, (active_kind, message) in list(ACTIVE_INDICATORS.items()):
+        if active_kind != kind:
+            continue
+        ACTIVE_INDICATORS.pop(message_id, None)
+        try:
+            await message.delete()
+        except (discord.NotFound, discord.Forbidden, discord.HTTPException):
+            pass
+
+
+def record_typing(channel, user) -> None:
+    if user.bot:
+        return
+    channel_id = str(getattr(channel, "id", ""))
+    if not channel_id:
+        return
+    users = TYPING_USERS.setdefault(channel_id, {})
+    users[str(user.id)] = {
+        "id": str(user.id),
+        "name": getattr(user, "display_name", getattr(user, "name", "Someone")),
+        "avatar": str(user.display_avatar.url) if getattr(user, "display_avatar", None) else None,
+        "at": time.monotonic(),
+    }
+
+
+def typing_in_channel(channel_id: str) -> list[dict]:
+    now = time.monotonic()
+    users = TYPING_USERS.get(str(channel_id), {})
+    for uid, item in list(users.items()):
+        if now - item["at"] > 9:
+            users.pop(uid, None)
+    if not users:
+        TYPING_USERS.pop(str(channel_id), None)
+        return []
+    return [{"id": item["id"], "name": item["name"], "avatar": item["avatar"]}
+            for item in users.values()]
 
 
 def is_explicit_dm_request(content: str) -> bool:
@@ -401,6 +461,48 @@ def setup_pilot(app: web.Application, context) -> None:
         set_feature(key, enabled)
         return web.json_response({"ok": True, "key": key, "enabled": get_feature(key)})
 
+    async def indicators(request):
+        require(request)
+        return web.json_response({"indicators": dict(INDICATORS)})
+
+    async def indicator_update(request):
+        require(request)
+        try:
+            body = await request.json()
+            key, enabled = body.get("key"), body.get("enabled")
+            if key not in INDICATORS or type(enabled) is not bool:
+                return web.json_response({"error": "unknown indicator or invalid value"}, status=400)
+            await set_indicator(key, enabled)
+        except Exception as exc:
+            return web.json_response({"error": str(exc) or "invalid indicator request"}, status=400)
+        return web.json_response({"ok": True, "key": key, "enabled": INDICATORS[key]})
+
+    async def typing_status(request):
+        require(request)
+        channel_id = request.query.get("channel_id", "")
+        return web.json_response({"users": typing_in_channel(channel_id)})
+
+    async def typing_start(request):
+        require_active(request)
+        try:
+            body = await request.json()
+            cid = int(body.get("channel_id"))
+        except Exception:
+            return web.json_response({"error": "invalid channel"}, status=400)
+        channel = client.get_channel(cid)
+        if channel is None:
+            try:
+                channel = await client.fetch_channel(cid)
+            except (discord.HTTPException, discord.Forbidden, discord.NotFound):
+                return web.json_response({"error": "channel unavailable"}, status=404)
+        if not isinstance(channel, (discord.TextChannel, discord.Thread, discord.DMChannel, discord.GroupChannel)):
+            return web.json_response({"error": "unsupported channel"}, status=400)
+        try:
+            await channel.trigger_typing()
+        except (discord.HTTPException, discord.Forbidden):
+            return web.json_response({"error": "could not send typing indicator"}, status=403)
+        return web.json_response({"ok": True})
+
     async def diagnostics(request):
         require(request)
         stats = getattr(context, "STATS", {})
@@ -469,6 +571,10 @@ def setup_pilot(app: web.Application, context) -> None:
     app.router.add_get("/pilot/api/status", status)
     app.router.add_get("/pilot/api/features", features)
     app.router.add_post("/pilot/api/feature", feature_update)
+    app.router.add_get("/pilot/api/indicators", indicators)
+    app.router.add_post("/pilot/api/indicator", indicator_update)
+    app.router.add_get("/pilot/api/typing", typing_status)
+    app.router.add_post("/pilot/api/typing/start", typing_start)
     app.router.add_get("/pilot/api/diagnostics", diagnostics)
     app.router.add_post("/pilot/api/start", start)
     app.router.add_post("/pilot/api/heartbeat", heartbeat)
@@ -501,45 +607,69 @@ input{background:#0b0b0b;color:white;border:1px solid var(--line);border-radius:
 .top{display:flex;align-items:center;justify-content:space-between;padding:0 14px;border-bottom:1px solid var(--line);background:#0d0d0d}
 .brand{font-weight:650;letter-spacing:.04em}.brand span{color:#777;font-weight:400}.top-right{display:flex;align-items:center;gap:12px}
 .pip{width:7px;height:7px;border-radius:50%;background:#777;display:inline-block;margin-right:6px}.pip.live{background:var(--green);box-shadow:0 0 9px #9bc7a255}
-.layout{min-height:0;display:grid;grid-template-columns:64px 230px minmax(0,1fr)}
+.layout{min-height:0;min-width:0;overflow:hidden;display:grid;grid-template-columns:64px 230px minmax(0,1fr)}
 .servers{background:#0c0c0c;border-right:1px solid var(--line);padding:10px 8px;overflow:auto;display:flex;flex-direction:column;gap:8px;align-items:center}
 .server{width:44px;height:44px;border-radius:15px;padding:0;display:grid;place-items:center;font-weight:650;background:#1a1a1a;overflow:hidden}.server img{width:100%;height:100%;object-fit:cover}
 .side{background:#101010;border-right:1px solid var(--line);min-width:0;overflow:auto}.side-head{padding:15px;border-bottom:1px solid var(--line);font-weight:600}
 .section{padding:12px 10px 5px}.section-title{font-size:10px;color:#777;letter-spacing:.12em;margin:10px 8px}.channel{width:100%;display:flex;gap:8px;align-items:center;text-align:left;background:transparent;border:0;color:#aaa;padding:8px;border-radius:5px;overflow:hidden}.channel.active,.channel:hover{background:#222;color:#fff}.channel .hash{color:#666;font-size:16px}
-.chat{min-width:0;display:grid;grid-template-rows:52px 1fr auto;background:#111}.chat-head{border-bottom:1px solid var(--line);display:flex;align-items:center;padding:0 18px;gap:10px;min-width:0}.chat-head strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.messages{overflow:auto;padding:18px max(14px,3vw);display:flex;flex-direction:column;gap:2px}.empty{margin:auto;color:#666;text-align:center}
-.msg{position:relative;display:flex;gap:12px;padding:7px 8px;border-radius:6px;min-width:0;touch-action:pan-y}.msg:hover{background:#171717}.avatar{width:36px;height:36px;flex:0 0 36px;border-radius:50%;object-fit:cover;background:#292929}.msg-body{min-width:0;flex:1}.msg-meta{display:flex;align-items:baseline;gap:9px;flex-wrap:wrap}.msg-meta b{font-weight:600}.time{font-size:10px;color:#777}.msg-text{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.45;color:#ddd}.msg-actions{position:absolute;right:8px;top:-12px;display:none;background:#222;border:1px solid #333;border-radius:7px;padding:3px;z-index:2}.msg:hover .msg-actions{display:flex}.msg-actions button{padding:4px 7px;border:0;background:transparent}
+.chat{min-width:0;min-height:0;height:100%;overflow:hidden;display:grid;grid-template-rows:52px minmax(0,1fr) auto;background:#111}.chat-head{border-bottom:1px solid var(--line);display:flex;align-items:center;padding:0 18px;gap:10px;min-width:0}.chat-head strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.messages{min-height:0;min-width:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:18px max(14px,3vw);display:flex;flex-direction:column;gap:2px}.empty{margin:auto;color:#666;text-align:center}
+.msg{position:relative;display:flex;flex-shrink:0;gap:12px;padding:7px 8px;border-radius:6px;min-width:0;touch-action:pan-y}.msg:hover{background:#171717}.avatar{width:36px;height:36px;flex:0 0 36px;border-radius:50%;object-fit:cover;background:#292929}.msg-body{min-width:0;flex:1}.msg-meta{display:flex;align-items:baseline;gap:9px;flex-wrap:wrap}.msg-meta b{font-weight:600}.time{font-size:10px;color:#777}.msg-text{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.45;color:#ddd}.msg-actions{position:absolute;right:8px;top:-12px;display:none;background:#222;border:1px solid #333;border-radius:7px;padding:3px;z-index:2}.msg:hover .msg-actions{display:flex}.msg-actions button{padding:4px 7px;border:0;background:transparent}
 .reply-preview{border-left:2px solid #888;padding:4px 8px;color:#888;font-size:12px;margin-bottom:5px}
-.composer-wrap{padding:10px 18px 16px;border-top:1px solid #222}.replying{font-size:12px;color:#aaa;padding:0 4px 8px}.composer{display:flex;align-items:end;gap:8px;background:#1b1b1b;border:1px solid #303030;border-radius:9px;padding:7px}.composer textarea{resize:none;max-height:140px;min-height:38px;flex:1;background:transparent;border:0;color:#fff;outline:none;padding:9px;font:inherit}
+.composer-wrap{min-width:0;padding:10px 18px 16px;border-top:1px solid #222;background:#111}.replying{font-size:12px;color:#aaa;padding:0 4px 8px}.composer{display:flex;align-items:end;gap:8px;background:#1b1b1b;border:1px solid #303030;border-radius:9px;padding:7px}.composer textarea{resize:none;max-height:140px;min-height:38px;flex:1;background:transparent;border:0;color:#fff;outline:none;padding:9px;font:inherit}
 .statusbar{display:flex;align-items:center;justify-content:space-between;padding:0 12px;background:#0b0b0b;border-top:1px solid #222;color:#777;font-size:10px;letter-spacing:.05em}
 #confirm{position:fixed;inset:0;background:#000b;z-index:20;display:grid;place-items:center;padding:20px}.modal{width:min(440px,100%);background:#151515;border:1px solid #444;border-radius:12px;padding:22px}.modal-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}
 #notice{position:fixed;right:18px;bottom:42px;z-index:15;width:min(360px,calc(100vw - 30px));display:grid;gap:8px}.toast{background:#1b1b1b;border:1px solid #444;border-radius:9px;padding:12px;box-shadow:0 10px 40px #000}.toast[role=button]{cursor:pointer}
 .panel{position:fixed;z-index:25;right:18px;top:58px;width:min(420px,calc(100vw - 28px));max-height:calc(100dvh - 90px);overflow:auto;background:#151515;border:1px solid #444;border-radius:11px;padding:16px;box-shadow:0 18px 60px #000}.panel h3{margin:4px 0 14px;font-weight:550}.switchrow{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 2px;border-top:1px solid #292929}.switchrow small{display:block;color:#777;margin-top:3px}.readouts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.readout{background:#0b0b0b;border:1px solid #292929;border-radius:7px;padding:12px}.readout b{display:block;font-size:22px;font-variant-numeric:tabular-nums}.context{position:fixed;z-index:30;background:#181818;border:1px solid #444;border-radius:8px;padding:5px;min-width:150px;box-shadow:0 12px 35px #000}.context button{display:block;width:100%;text-align:left;border:0;background:transparent}
-@media(max-width:700px){.layout{grid-template-columns:52px minmax(0,1fr)}.side{display:none}.side.mobile-open{display:block;position:absolute;z-index:5;left:52px;top:48px;bottom:25px;width:min(270px,75vw);box-shadow:10px 0 30px #000}.servers{padding:8px 4px}.server{width:40px;height:40px}.chat-head{padding:0 12px}.messages{padding:12px 8px}.composer-wrap{padding:8px}.msg-actions{display:flex;opacity:0}.msg:active .msg-actions{opacity:1}.top-right .wide{display:none}}
+@media(max-width:700px){
+ body{height:100dvh;overflow:hidden}
+ #app{height:100dvh;min-height:0;grid-template-rows:48px minmax(0,1fr) 20px;padding-bottom:env(safe-area-inset-bottom)}
+ .layout{grid-template-columns:48px minmax(0,1fr);min-height:0}
+ .side{display:none}.side.mobile-open{display:block;position:absolute;z-index:8;left:48px;top:48px;bottom:20px;width:min(290px,82vw);max-height:calc(100dvh - 68px);overflow-y:auto;overscroll-behavior:contain;box-shadow:10px 0 30px #000}
+ .servers{padding:8px 4px}.server{width:40px;height:40px}
+ .chat{height:100%;min-height:0;grid-template-rows:48px minmax(0,1fr) auto}
+ .chat-head{padding:0 9px;gap:7px}.chat-head strong{font-size:14px;flex:1}
+ .messages{min-height:0;padding:9px 6px 12px;gap:1px}
+ .msg{gap:9px;padding:8px 6px}.avatar{width:32px;height:32px;flex-basis:32px}
+ .msg-actions{display:flex;opacity:0}.msg:active .msg-actions{opacity:1}
+ .composer-wrap{padding:7px 8px max(8px,env(safe-area-inset-bottom))}
+ .composer{gap:5px;padding:5px}.composer textarea{min-height:40px;max-height:100px;padding:9px 7px;font-size:16px}
+ .composer button{padding:9px 10px}
+ .statusbar{font-size:9px;padding:0 8px}
+ .top{padding:0 8px}.brand{font-size:12px}.top-right{gap:5px}.top-right .tiny{display:none}.top-right .wide{display:none}
+ #mobile-systems{display:inline-flex}
+ #mobile-enter{display:inline-flex;padding:6px 9px;font-size:11px}
+ #chat-sub{font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:34vw}
+ .panel{right:8px;top:54px;width:calc(100vw - 16px);max-height:calc(100dvh - 66px);padding:14px}
+ #notice{right:8px;bottom:28px;width:calc(100vw - 16px)}
+}
 </style>
 </head>
 <body>
 <section id="login"><form class="login-card" id="login-form"><div class="tiny">YUKI / SECURE SYSTEM</div><h1>Control Pilot</h1><p class="muted">Enter the same password used for the API keys page.</p><input id="password" type="password" autocomplete="current-password" placeholder="pilot password" required><button>authenticate</button><p id="login-error" class="muted"></p></form></section>
 <section id="app" class="hidden">
-<header class="top"><div class="brand">YUKI <span>/ CONTROL PILOT</span></div><div class="top-right"><span class="tiny"><i id="pilot-pip" class="pip"></i><span id="pilot-state">AUTOMATION NORMAL</span></span><button id="systems" class="wide">flight systems</button><button id="diagnostics" class="wide">diagnostics</button><button id="enter" class="wide">enter pilot mode</button><button id="exit" class="hidden">exit pilot</button><button id="logout">lock</button></div></header>
-<div class="layout"><nav id="servers" class="servers"></nav><aside id="side" class="side"><div id="side-head" class="side-head">Select a server</div><div id="channels"></div></aside><main class="chat"><header class="chat-head"><button id="mobile-menu" class="hidden">☰</button><span class="muted">#</span><strong id="chat-title">Select a conversation</strong><span class="muted" id="chat-sub"></span></header><section id="messages" class="messages"><div class="empty">Select a server, channel or DM</div></section><footer class="composer-wrap"><div id="replying" class="replying hidden"></div><form id="composer" class="composer"><textarea id="message-input" placeholder="Enter Pilot mode to send as Yuki" rows="1" disabled></textarea><button type="submit" disabled>send</button></form></footer></main></div>
+<header class="top"><div class="brand">YUKI <span>/ CONTROL PILOT</span></div><div class="top-right"><span class="tiny"><i id="pilot-pip" class="pip"></i><span id="pilot-state">AUTOMATION NORMAL</span></span><button id="systems" class="wide">flight systems</button><button id="diagnostics" class="wide">diagnostics</button><button id="enter" class="wide">enter pilot mode</button><button id="exit" class="hidden">exit pilot</button><button id="mobile-enter" class="hidden">pilot</button><button id="logout">lock</button></div></header>
+<div class="layout"><nav id="servers" class="servers"></nav><aside id="side" class="side"><div id="side-head" class="side-head">Select a server</div><div id="channels"></div></aside><main class="chat"><header class="chat-head"><button id="mobile-menu" class="hidden">☰</button><button id="mobile-systems" class="hidden" title="Flight systems">⚙</button><span class="muted">#</span><strong id="chat-title">Select a conversation</strong><span class="muted" id="chat-sub"></span></header><section id="messages" class="messages"><div class="empty">Select a server, channel or DM</div></section><footer class="composer-wrap"><div id="replying" class="replying hidden"></div><form id="composer" class="composer"><textarea id="message-input" placeholder="Enter Pilot mode to send as Yuki" rows="1" disabled></textarea><button type="submit" disabled>send</button></form></footer></main></div>
 <footer class="statusbar"><span id="status-left">SYSTEM READY</span><span>CONTROL LINK / ENCRYPTED SESSION</span></footer></section>
 <div id="confirm" class="hidden"><div class="modal"><div class="tiny">MANUAL OVERRIDE / CONFIRMATION</div><h2>Enter Yuki Pilot?</h2><p>Yuki will stop all automatic conversational replies across servers, channels, DMs and slash commands. Incoming messages will appear here for you to handle.</p><p class="muted">Closing this page or losing its heartbeat restores normal automation.</p><div class="modal-actions"><button id="cancel-enter">cancel</button><button id="confirm-enter">yes, take control</button></div></div></div>
 <div id="notice"></div><section id="control-panel" class="panel hidden"><div class="tiny">SYSTEMS / RUNTIME OVERRIDES</div><h3 id="panel-title">Flight systems</h3><div id="panel-content"></div><button id="panel-close" style="margin-top:12px">close panel</button></section><div id="context" class="context hidden"></div>
 <script>
-const $=id=>document.getElementById(id);let csrf="",activeChannel=null,replyTo=null,afterNotice="",heartbeat=null,noticeTimer=null;
+const $=id=>document.getElementById(id);let csrf="",activeChannel=null,replyTo=null,afterNotice="",heartbeat=null,noticeTimer=null,typingPoll=null,lastTypingPing=0,typingTimer=null;
 async function api(path,opts={}){const headers={"content-type":"application/json",...(opts.method&&opts.method!=="GET"?{"X-Pilot-CSRF":csrf}:{}),...(opts.headers||{})};const r=await fetch("/pilot/api/"+path,{...opts,headers,credentials:"same-origin",cache:"no-store"});const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||"request failed ("+r.status+")");return d}
 function showApp(){ $("login").classList.add("hidden");$("app").classList.remove("hidden");loadGuilds();loadDms();syncStatus(); }
 $("login-form").onsubmit=async e=>{e.preventDefault();try{const r=await fetch("/pilot/api/login",{method:"POST",headers:{"content-type":"application/json"},credentials:"same-origin",body:JSON.stringify({password:$("password").value})});const d=await r.json();if(!r.ok)throw Error(d.error);csrf=d.csrf;$("password").value="";showApp()}catch(e){$("login-error").textContent=e.message}};
 async function syncStatus(){try{const s=await api("status");paintStatus(s.active,s.owned)}catch(e){lockOut()}}
 const featureLabels={reactions:["Random reactions","Allow occasional emoji reactions to chat"],rival_roasts:["Rival banter","Allow the configured playful rival interruptions"],slang_learning:["Slang learning","Allow Yuki to occasionally ask about unfamiliar slang"],ai_reactions:["AI-picked reactions","Use a small model call to choose reaction emojis"]};
-async function openSystems(){try{const d=await api("features");$("panel-title").textContent="Flight systems";const box=$("panel-content");box.replaceChildren();for(const [key,on] of Object.entries(d.features)){const row=document.createElement("div");row.className="switchrow";const label=document.createElement("div");label.innerHTML="<strong></strong><small></small>";label.querySelector("strong").textContent=featureLabels[key][0];label.querySelector("small").textContent=featureLabels[key][1];const btn=document.createElement("button");btn.textContent=on?"ENABLED":"DISABLED";btn.onclick=async()=>{try{await api("feature",{method:"POST",body:JSON.stringify({key,enabled:!on})});openSystems()}catch(e){toast(e.message)}};row.append(label,btn);box.append(row)}$("control-panel").classList.remove("hidden")}catch(e){toast(e.message)}}
+async function openSystems(){try{const [d,ind]=await Promise.all([api("features"),api("indicators")]);$("panel-title").textContent="Flight systems";const box=$("panel-content");box.replaceChildren();const indicatorTitle=document.createElement("div");indicatorTitle.className="tiny";indicatorTitle.textContent="MESSAGE INDICATORS";box.append(indicatorTitle);const indicatorLabels={thinking:["Thinking GIF","Show the temporary thinking animation while Yuki prepares a reply"],searching_web:["Searching the web GIF","Swap to the web-search animation during web searches"]};for(const [key,on] of Object.entries(ind.indicators)){const row=document.createElement("div");row.className="switchrow";const label=document.createElement("div");label.innerHTML="<strong></strong><small></small>";label.querySelector("strong").textContent=indicatorLabels[key][0];label.querySelector("small").textContent=indicatorLabels[key][1];const btn=document.createElement("button");btn.textContent=on?"ENABLED":"DISABLED";btn.onclick=async()=>{try{await api("indicator",{method:"POST",body:JSON.stringify({key,enabled:!on})});openSystems()}catch(e){toast(e.message)}};row.append(label,btn);box.append(row)}const featureTitle=document.createElement("div");featureTitle.className="tiny";featureTitle.style.marginTop="16px";featureTitle.textContent="BOT BEHAVIOR";box.append(featureTitle);for(const [key,on] of Object.entries(d.features)){const row=document.createElement("div");row.className="switchrow";const label=document.createElement("div");label.innerHTML="<strong></strong><small></small>";label.querySelector("strong").textContent=featureLabels[key][0];label.querySelector("small").textContent=featureLabels[key][1];const btn=document.createElement("button");btn.textContent=on?"ENABLED":"DISABLED";btn.onclick=async()=>{try{await api("feature",{method:"POST",body:JSON.stringify({key,enabled:!on})});openSystems()}catch(e){toast(e.message)}};row.append(label,btn);box.append(row)}$("control-panel").classList.remove("hidden")}catch(e){toast(e.message)}}
 async function openDiagnostics(){try{const d=await api("diagnostics");$("panel-title").textContent="Live diagnostics";const box=$("panel-content");box.replaceChildren();const grid=document.createElement("div");grid.className="readouts";for(const [label,value] of [["Gateway",d.ready?"ONLINE":"OFFLINE"],["Latency",d.latency_ms==null?"—":d.latency_ms+" ms"],["Servers",d.guilds],["Cached DMs",d.cached_private_channels],["Replies",d.replies],["Errors",d.errors],["Timeouts",d.timeouts],["In flight",d.inflight],["Uptime",Math.floor(d.uptime_s/3600)+"h "+Math.floor(d.uptime_s%3600/60)+"m"],["Last reply",d.last_reply_s_ago==null?"Never":d.last_reply_s_ago+"s ago"],["Pilot sessions",d.sessions],["Notifications",d.pending_notifications]]){const cell=document.createElement("div");cell.className="readout";const small=document.createElement("div");small.className="tiny";small.textContent=label;const strong=document.createElement("b");strong.textContent=value;cell.append(small,strong);grid.append(cell)}box.append(grid);$("control-panel").classList.remove("hidden")}catch(e){toast(e.message)}}
-function paintStatus(on,owned=on){$("pilot-pip").classList.toggle("live",on&&owned);$("pilot-state").textContent=on?(owned?"MANUAL PILOT ACTIVE":"PILOT ACTIVE ELSEWHERE"):"AUTOMATION NORMAL";$("enter").classList.toggle("hidden",on);$("exit").classList.toggle("hidden",!owned);$("message-input").disabled=!owned;$("composer").querySelector("button").disabled=!owned;$("message-input").placeholder=owned?"Message as Yuki...":"Enter Pilot mode to send as Yuki"}
+function paintStatus(on,owned=on){$("pilot-pip").classList.toggle("live",on&&owned);$("pilot-state").textContent=on?(owned?"MANUAL PILOT ACTIVE":"PILOT ACTIVE ELSEWHERE"):"AUTOMATION NORMAL";$("enter").classList.toggle("hidden",on);$("mobile-enter").classList.toggle("hidden",on);$("exit").classList.toggle("hidden",!owned);$("message-input").disabled=!owned;$("composer").querySelector("button").disabled=!owned;$("message-input").placeholder=owned?"Message as Yuki...":"Enter Pilot mode to send as Yuki"}
 async function loadGuilds(){const d=await api("guilds");$("servers").replaceChildren();const home=document.createElement("button");home.className="server";home.textContent="DM";home.title="Direct messages";home.onclick=loadDms;$("servers").append(home);for(const g of d.guilds){const b=document.createElement("button");b.className="server";b.title=g.name;if(g.icon){const im=document.createElement("img");im.src=g.icon;im.alt="";b.append(im)}else b.textContent=g.name.slice(0,2).toUpperCase();b.onclick=()=>loadChannels(g);$("servers").append(b)}$("status-left").textContent=d.guilds.length+" SERVERS / "+(d.bot_ready?"BOT ONLINE":"BOT CONNECTING")}
 async function loadChannels(g){$("side-head").textContent=g.name;$("channels").replaceChildren();const d=await api("guilds/"+g.id+"/channels");const buckets=new Map();for(const c of d.channels){const key=c.category_id||"__uncategorized";if(!buckets.has(key))buckets.set(key,[]);buckets.get(key).push(c)}const addChannel=c=>{const b=document.createElement("button");b.className="channel";const mark=document.createElement("span");mark.className="hash";mark.textContent=c.type==="thread"?"↳":"#";const label=document.createElement("span");label.textContent=c.name;b.append(mark,label);b.onclick=()=>openChannel(c.id,c.name);$("channels").append(b)};const addGroup=(name,items)=>{const head=document.createElement("button");head.className="channel-category";head.textContent="⌄  "+name;head.style.cssText="width:100%;text-align:left;background:transparent;border:0;color:#888;padding:12px 8px 5px;font-size:10px;letter-spacing:.1em;text-transform:uppercase";const group=document.createElement("div");for(const c of items)addChannel(c);const nodes=[...$("channels").children].slice(-items.length);nodes.forEach(n=>group.append(n));head.onclick=()=>{const hidden=group.classList.toggle("hidden");head.textContent=(hidden?"›  ":"⌄  ")+name};$("channels").append(head,group)};for(const cat of (d.categories||[]).sort((a,b)=>a.position-b.position)){const items=buckets.get(cat.id)||[];if(items.length)addGroup(cat.name,items);buckets.delete(cat.id)}const loose=buckets.get("__uncategorized")||[];if(loose.length)addGroup("Text channels",loose);if(innerWidth<=700)$("side").classList.add("mobile-open")}
 async function loadDms(){const d=await api("dms");$("side-head").textContent="Direct Messages";$("channels").replaceChildren();for(const x of d.dms){const b=document.createElement("button");b.className="channel";b.textContent="●  "+x.name;b.onclick=()=>openChannel(x.id,x.name);$("channels").append(b)}}
-async function openChannel(id,name){activeChannel=String(id);const selected=activeChannel;replyTo=null;$("replying").classList.add("hidden");$("chat-title").textContent=name;$("chat-sub").textContent="";$("messages").replaceChildren();if(innerWidth<=700)$("side").classList.remove("mobile-open");const d=await api("channels/"+selected+"/messages");if(selected!==activeChannel)return;for(const m of d.messages)renderMessage(m);$("messages").scrollTop=$("messages").scrollHeight}
+async function openChannel(id,name){activeChannel=String(id);const selected=activeChannel;stopTypingPoll();replyTo=null;$("replying").classList.add("hidden");$("chat-title").textContent=name;$("chat-sub").textContent="";$("messages").replaceChildren();if(innerWidth<=700)$("side").classList.remove("mobile-open");const d=await api("channels/"+selected+"/messages");if(selected!==activeChannel)return;for(const m of d.messages)renderMessage(m);$("messages").scrollTop=$("messages").scrollHeight;startTypingPoll(selected); }
+function scrollMessagesToBottom(){const box=$("messages");box.scrollTop=box.scrollHeight}
+function startTypingPoll(channelId){stopTypingPoll();const poll=async()=>{if(activeChannel!==channelId)return;try{const d=await api("typing?channel_id="+encodeURIComponent(channelId));const names=d.users.map(x=>x.name);$("chat-sub").textContent=names.length?names.join(", ")+(names.length===1?" is typing…":" are typing…"):""}catch{} };poll();typingPoll=setInterval(poll,1800)}
+function stopTypingPoll(){if(typingPoll)clearInterval(typingPoll);typingPoll=null;$("chat-sub").textContent=""}
 function renderMessage(m){
  const el=document.createElement("article");el.className="msg";el.dataset.id=m.id;
  const av=document.createElement("img");av.className="avatar";av.src=m.author.avatar||"";av.alt="";av.onerror=()=>{av.removeAttribute("src");av.style.background="#343434"};
@@ -561,7 +691,9 @@ function renderMessage(m){
  el.addEventListener("touchmove",e=>{if(Math.abs(e.touches[0].clientX-sx)>12||Math.abs(e.touches[0].clientY-sy)>12)clearTimeout(longPress)},{passive:true});
  el.addEventListener("touchend",e=>{clearTimeout(longPress);const dx=e.changedTouches[0].clientX-sx,dy=e.changedTouches[0].clientY-sy;if(!didLong&&dx< -65&&Math.abs(dy)<45)setReply(m.id,m.author.name,m.content)});
  el.addEventListener("contextmenu",e=>{e.preventDefault();showContext(el,m)});
- $("messages").append(el)
+ $("messages").append(el);
+ const nearBottom=$("messages").scrollHeight-$("messages").scrollTop-$("messages").clientHeight<180;
+ if(nearBottom)requestAnimationFrame(scrollMessagesToBottom);
 }
 function safeHttp(url){try{const parsed=new URL(url,location.origin);return parsed.protocol==="https:"||parsed.protocol==="http:"?parsed.href:null}catch{return null}}
 async function runMessageAction(m,action,content,emoji){try{await api("message-action",{method:"POST",body:JSON.stringify({channel_id:activeChannel,message_id:m.id,action,content,emoji})});await openChannel(activeChannel,$("chat-title").textContent)}catch(e){toast(e.message)}}
@@ -578,8 +710,9 @@ function showContext(el,m){
 }
 document.addEventListener("click",e=>{if(Date.now()-contextOpenedAt<700)return;if(!$("context").contains(e.target))$("context").classList.add("hidden")});
 $("composer").onsubmit=async e=>{e.preventDefault();if(!activeChannel)return;const input=$("message-input"),content=input.value.trim();if(!content)return;input.value="";try{await api("send",{method:"POST",body:JSON.stringify({channel_id:activeChannel,content,reply_to:replyTo})});replyTo=null;$("replying").classList.add("hidden");await openChannel(activeChannel,$("chat-title").textContent)}catch(e){toast(e.message)}};
+$("message-input").addEventListener("input",()=>{if(!activeChannel||$("message-input").disabled)return;clearTimeout(typingTimer);typingTimer=setTimeout(async()=>{const now=Date.now();if(now-lastTypingPing<6500)return;lastTypingPing=now;try{await api("typing/start",{method:"POST",body:JSON.stringify({channel_id:activeChannel})})}catch{}},350)});
 $("message-input").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();$("composer").requestSubmit()}});
-$("systems").onclick=openSystems;$("diagnostics").onclick=openDiagnostics;$("panel-close").onclick=()=>$("control-panel").classList.add("hidden");$("enter").onclick=()=>$("confirm").classList.remove("hidden");$("cancel-enter").onclick=()=>$("confirm").classList.add("hidden");
+$("systems").onclick=openSystems;$("diagnostics").onclick=openDiagnostics;$("panel-close").onclick=()=>$("control-panel").classList.add("hidden");$("enter").onclick=()=>$("confirm").classList.remove("hidden");$("mobile-enter").onclick=()=>$("confirm").classList.remove("hidden");$("cancel-enter").onclick=()=>$("confirm").classList.add("hidden");
 $("confirm-enter").onclick=async()=>{try{await api("start",{method:"POST",body:"{}"});$("confirm").classList.add("hidden");paintStatus(true,true);heartbeat=setInterval(async()=>{try{await api("heartbeat",{method:"POST",body:"{}"});await pollNotices()}catch(e){stopHeartbeat();paintStatus(false);toast("Pilot lease ended; automation restored")}},5000);await pollNotices()}catch(e){toast(e.message)}};
 async function stopPilot(){stopHeartbeat();try{await api("stop",{method:"POST",body:"{}"})}catch(e){}paintStatus(false)}
 function stopHeartbeat(){if(heartbeat)clearInterval(heartbeat);heartbeat=null}
@@ -589,5 +722,7 @@ function toast(text,action){const n=document.createElement("div");n.className="t
 function lockOut(){$("app").classList.add("hidden");$("login").classList.remove("hidden");stopHeartbeat()}
 $("logout").onclick=async()=>{try{await api("logout",{method:"POST",body:"{}"})}catch(e){}lockOut()};
 $("mobile-menu").onclick=()=>$("side").classList.toggle("mobile-open");
-window.addEventListener("resize",()=>$("mobile-menu").classList.toggle("hidden",innerWidth>700));$("mobile-menu").classList.toggle("hidden",innerWidth>700);
+$("mobile-systems").onclick=openSystems;
+window.addEventListener("resize",()=>{$("mobile-menu").classList.toggle("hidden",innerWidth>700);$("mobile-systems").classList.toggle("hidden",innerWidth>700)});
+$("mobile-menu").classList.toggle("hidden",innerWidth>700);$("mobile-systems").classList.toggle("hidden",innerWidth>700);
 </script></body></html>"""

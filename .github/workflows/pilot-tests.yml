@@ -2,7 +2,7 @@ name: Pilot checks
 
 on:
   push:
-    branches: [main, feature/yuki-control-pilot]
+    branches: [main, feature/yuki-control-pilot, feature/pilot-mobile-refresh]
   pull_request:
     branches: [main]
 
