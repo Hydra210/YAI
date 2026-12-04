@@ -11,6 +11,7 @@ import hmac
 import json
 import secrets
 import time
+from urllib.parse import urlsplit
 from aiohttp import web
 import discord
 
@@ -84,23 +85,33 @@ def setup_pilot(app: web.Application, context) -> None:
 
     async def page(_request):
         return web.Response(text=PILOT_HTML, content_type="text/html",
-                            headers={"Cache-Control": "no-store"})
+                            headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY"})
+
+    login_failures: dict[str, list[float]] = {}
 
     async def login(request):
         if not password:
             return web.json_response({"error": "KEYS_PAGE_TOKEN is not configured"}, status=503)
+        ip = request.remote or "unknown"
+        now = time.monotonic()
+        recent = [stamp for stamp in login_failures.get(ip, []) if now - stamp < 300]
+        login_failures[ip] = recent
+        if len(recent) >= 10:
+            return web.json_response({"error": "too many attempts; try again later"}, status=429)
         try:
             body = await request.json()
         except Exception:
             return web.json_response({"error": "invalid request"}, status=400)
         supplied = body.get("password", "")
         if not isinstance(supplied, str) or len(supplied) > 512 or not hmac.compare_digest(supplied, password):
+            login_failures[ip].append(now)
             return web.json_response({"error": "incorrect password"}, status=401)
+        login_failures.pop(ip, None)
         token = secrets.token_urlsafe(32)
         csrf = secrets.token_urlsafe(24)
         sessions[token] = {"csrf": csrf, "expires": time.monotonic() + 12 * 3600}
         response = web.json_response({"ok": True, "csrf": csrf})
-        response.set_cookie(cookie, token, httponly=True, secure=request.scheme == "https",
+        response.set_cookie(cookie, token, httponly=True, secure=request.host.split(":", 1)[0] not in ("localhost", "127.0.0.1"),
                             samesite="Strict", path="/pilot", max_age=12 * 3600)
         response.headers["Cache-Control"] = "no-store"
         return response
@@ -174,13 +185,12 @@ def setup_pilot(app: web.Application, context) -> None:
         me = guild.me
         rows = []
         for channel in guild.channels:
-            if not isinstance(channel, (discord.TextChannel, discord.Thread, discord.ForumChannel)):
+            if not isinstance(channel, (discord.TextChannel, discord.Thread)):
                 continue
             if me and not channel.permissions_for(me).view_channel:
                 continue
             rows.append({"id": str(channel.id), "name": channel.name,
-                         "type": "thread" if isinstance(channel, discord.Thread) else
-                                 "forum" if isinstance(channel, discord.ForumChannel) else "text",
+                         "type": "thread" if isinstance(channel, discord.Thread) else "text",
                          "parent_id": str(channel.category_id) if getattr(channel, "category_id", None) else None})
         return web.json_response({"channels": rows, "guild": {"id": str(guild.id), "name": guild.name}})
 
