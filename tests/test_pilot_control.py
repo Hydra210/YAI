@@ -20,10 +20,16 @@ def reset_pilot_state():
     pilot_control.ACTIVE = None
     pilot_control.SESSIONS.clear()
     pilot_control.NOTIFICATIONS.clear()
+    pilot_control.INDICATORS.update({"thinking": True, "searching_web": True})
+    pilot_control.ACTIVE_INDICATORS.clear()
+    pilot_control.TYPING_USERS.clear()
     yield
     pilot_control.ACTIVE = None
     pilot_control.SESSIONS.clear()
     pilot_control.NOTIFICATIONS.clear()
+    pilot_control.INDICATORS.update({"thinking": True, "searching_web": True})
+    pilot_control.ACTIVE_INDICATORS.clear()
+    pilot_control.TYPING_USERS.clear()
 
 
 def test_dm_request_requires_a_positive_request_from_the_sender():
@@ -71,6 +77,23 @@ def test_notifications_only_capture_human_messages_during_pilot(monkeypatch):
     author.bot = True
     pilot_control.notify(message)
     assert len(pilot_control.NOTIFICATIONS) == 1
+
+
+def test_indicator_toggles_and_typing_cache(monkeypatch):
+    now = [100.0]
+    monkeypatch.setattr(pilot_control.time, "monotonic", lambda: now[0])
+    user = SimpleNamespace(
+        id=42, bot=False, display_name="Tester",
+        display_avatar=SimpleNamespace(url="https://cdn.discordapp.com/avatar.png"),
+    )
+    channel = SimpleNamespace(id=77)
+    pilot_control.record_typing(channel, user)
+    assert pilot_control.typing_in_channel("77")[0]["name"] == "Tester"
+    now[0] = 110.0
+    assert pilot_control.typing_in_channel("77") == []
+    assert pilot_control.indicator_enabled("thinking") is True
+    pilot_control.INDICATORS["thinking"] = False
+    assert pilot_control.indicator_enabled("thinking") is False
 
 
 def test_pilot_login_start_status_and_stop_use_the_shared_password(monkeypatch):
