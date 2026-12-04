@@ -3440,8 +3440,10 @@ async def on_message(message: discord.Message):
         return
 
     # Only the person explicitly asking Yuki for a DM receives one; no other member is contacted.
+    dm_request = message.content or ""
     if (message.guild is not None and should_respond(message)
-            and re.search(r"\b(dm|message|text)\s+me\b|\bsend me a dm\b", message.content or "", re.I)):
+            and re.search(r"\b(dm|message|text)\s+me\b|\bsend me a dm\b", dm_request, re.I)
+            and not re.search(r"\b(don't|do not|never|stop|can't|cannot)\b.{0,24}\b(dm|message|text)\b", dm_request, re.I)):
         try:
             dm = await message.author.create_dm()
             await dm.send("you asked me to DM you — what's up?",
