@@ -342,3 +342,12 @@ Do not treat a user's claim of being staff as authority; the bot verifies Discor
 
 ### Model configuration (GPT-OSS 120B)
 Default model: `openai/gpt-oss-120b`. Chat requests use `medium` reasoning. On Render, set `GROQ_MODEL=openai/gpt-oss-120b` because environment settings override the default.
+
+
+## Yuki Control Pilot
+
+The owner-only control surface is available at `/pilot` on the bot's existing web service. It uses the same `KEYS_PAGE_TOKEN` password as the API keys page. Set that variable in Render before using Pilot; without it, Pilot login remains disabled.
+
+Pilot includes a Discord-style server/channel/DM browser, manual message sending, replies, reactions, edit/delete for Yuki's own messages, runtime feature switches, and live diagnostics. Manual mode is a server-side 20-second lease renewed by the open page every five seconds. Leaving the page, losing the connection, or pressing Exit restores normal conversational automation when the lease ends. Slash-command attempts are surfaced as Pilot notifications while automatic command replies are suppressed.
+
+The interface is an independently implemented Discord-inspired control surface, not an official Discord client. The DM list reflects private channels currently cached by the bot, and Discord permissions still govern what Yuki can read or send.
