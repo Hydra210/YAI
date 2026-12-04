@@ -338,6 +338,49 @@ def setup_pilot(app: web.Application, context) -> None:
                              ", ".join(u.display_name for u in channel.recipients[:3]), "type": "group"})
         return web.json_response({"dms": rows})
 
+    async def people(request):
+        require(request)
+        query = request.query.get("q", "").strip().casefold()[:80]
+        found = {}
+        for guild in client.guilds:
+            for member in guild.members:
+                if member.bot or (client.user and member.id == client.user.id):
+                    continue
+                name = member.display_name or member.name
+                username = member.name
+                if query and query not in name.casefold() and query not in username.casefold():
+                    continue
+                row = found.setdefault(str(member.id), {
+                    "id": str(member.id), "name": name, "username": username,
+                    "avatar": str(member.display_avatar.url), "guilds": []
+                })
+                if guild.name not in row["guilds"] and len(row["guilds"]) < 8:
+                    row["guilds"].append(guild.name)
+        rows = sorted(found.values(), key=lambda item: item["name"].casefold())[:1500]
+        return web.json_response({"people": rows, "count": len(found)})
+
+    async def open_dm(request):
+        require(request)
+        try:
+            body = await request.json()
+            user_id = int(body.get("user_id"))
+            if user_id <= 0 or (client.user and user_id == client.user.id):
+                raise ValueError
+        except Exception:
+            return web.json_response({"error": "invalid user"}, status=400)
+        # Only allow people in a server shared with Yuki; this is a conversation
+        # launcher, not a directory of arbitrary Discord accounts.
+        member = next((guild.get_member(user_id) for guild in client.guilds
+                       if guild.get_member(user_id) is not None), None)
+        if member is None:
+            return web.json_response({"error": "user is not in a server shared with Yuki"}, status=404)
+        try:
+            channel = await member.create_dm()
+        except (discord.HTTPException, discord.Forbidden):
+            return web.json_response({"error": "could not open this DM"}, status=403)
+        return web.json_response({"id": str(channel.id), "name": member.display_name,
+                                  "avatar": str(member.display_avatar.url)})
+
     async def messages(request):
         require(request)
         try:
@@ -595,6 +638,8 @@ def setup_pilot(app: web.Application, context) -> None:
     app.router.add_post("/pilot/api/stop", stop)
     app.router.add_get("/pilot/api/guilds", guilds)
     app.router.add_get("/pilot/api/dms", dms)
+    app.router.add_get("/pilot/api/people", people)
+    app.router.add_post("/pilot/api/dms/open", open_dm)
     app.router.add_get("/pilot/api/guilds/{guild_id}/channels", channels)
     app.router.add_get("/pilot/api/channels/{channel_id}/messages", messages)
     app.router.add_post("/pilot/api/send", send)
@@ -633,7 +678,7 @@ input{background:#0b0b0b;color:white;border:1px solid var(--line);border-radius:
 .composer-wrap{min-width:0;padding:10px 18px 16px;border-top:1px solid #222;background:#111}.replying{font-size:12px;color:#aaa;padding:0 4px 8px}.composer{display:flex;align-items:end;gap:8px;background:#1b1b1b;border:1px solid #303030;border-radius:9px;padding:7px}.composer textarea{resize:none;max-height:140px;min-height:38px;flex:1;background:transparent;border:0;color:#fff;outline:none;padding:9px;font:inherit}
 .statusbar{display:flex;align-items:center;justify-content:space-between;padding:0 12px;background:#0b0b0b;border-top:1px solid #222;color:#777;font-size:10px;letter-spacing:.05em}
 #confirm{position:fixed;inset:0;background:#000b;z-index:20;display:grid;place-items:center;padding:20px}.modal{width:min(440px,100%);background:#151515;border:1px solid #444;border-radius:12px;padding:22px}.modal-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}
-#notice{position:fixed;right:18px;bottom:42px;z-index:15;width:min(360px,calc(100vw - 30px));display:grid;gap:8px}.toast{background:#1b1b1b;border:1px solid #444;border-radius:9px;padding:12px;box-shadow:0 10px 40px #000}.toast[role=button]{cursor:pointer}
+#notice{position:fixed;right:18px;top:58px;bottom:auto;z-index:15;width:min(360px,calc(100vw - 30px));max-height:min(42dvh,360px);overflow-y:auto;display:grid;align-content:start;gap:8px;pointer-events:none}#notice .toast{pointer-events:auto}.toast{background:#1b1b1b;border:1px solid #444;border-radius:9px;padding:12px;box-shadow:0 10px 40px #000}.toast[role=button]{cursor:pointer}
 .panel{position:fixed;z-index:25;right:18px;top:58px;width:min(420px,calc(100vw - 28px));max-height:calc(100dvh - 90px);overflow:auto;background:#151515;border:1px solid #444;border-radius:11px;padding:16px;box-shadow:0 18px 60px #000}.panel h3{margin:4px 0 14px;font-weight:550}.switchrow{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 2px;border-top:1px solid #292929}.switchrow small{display:block;color:#777;margin-top:3px}.readouts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.readout{background:#0b0b0b;border:1px solid #292929;border-radius:7px;padding:12px}.readout b{display:block;font-size:22px;font-variant-numeric:tabular-nums}.context{position:fixed;z-index:30;background:#181818;border:1px solid #444;border-radius:8px;padding:5px;min-width:150px;box-shadow:0 12px 35px #000}.context button{display:block;width:100%;text-align:left;border:0;background:transparent}
 @media(max-width:700px){
  body{height:100dvh;overflow:hidden}
@@ -655,7 +700,7 @@ input{background:#0b0b0b;color:white;border:1px solid var(--line);border-radius:
  #mobile-enter{display:inline-flex;padding:6px 9px;font-size:11px}
  #chat-sub{font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:34vw}
  .panel{right:8px;top:54px;width:calc(100vw - 16px);max-height:calc(100dvh - 66px);padding:14px}
- #notice{right:8px;bottom:28px;width:calc(100vw - 16px)}
+ #notice{right:8px;top:54px;bottom:auto;width:calc(100vw - 16px);max-height:34dvh}
 }
 </style>
 </head>
@@ -679,7 +724,9 @@ async function openDiagnostics(){try{const d=await api("diagnostics");$("panel-t
 function paintStatus(on,owned=on){$("pilot-pip").classList.toggle("live",on&&owned);$("pilot-state").textContent=on?(owned?"MANUAL PILOT ACTIVE":"PILOT ACTIVE ELSEWHERE"):"AUTOMATION NORMAL";$("enter").classList.toggle("hidden",on);$("mobile-enter").classList.toggle("hidden",on);$("exit").classList.toggle("hidden",!owned);$("message-input").disabled=!owned;$("composer").querySelector("button").disabled=!owned;$("message-input").placeholder=owned?"Message as Yuki...":"Enter Pilot mode to send as Yuki"}
 async function loadGuilds(){const d=await api("guilds");$("servers").replaceChildren();const home=document.createElement("button");home.className="server";home.textContent="DM";home.title="Direct messages";home.onclick=loadDms;$("servers").append(home);for(const g of d.guilds){const b=document.createElement("button");b.className="server";b.title=g.name;if(g.icon){const im=document.createElement("img");im.src=g.icon;im.alt="";b.append(im)}else b.textContent=g.name.slice(0,2).toUpperCase();b.onclick=()=>loadChannels(g);$("servers").append(b)}$("status-left").textContent=d.guilds.length+" SERVERS / "+(d.bot_ready?"BOT ONLINE":"BOT CONNECTING")}
 async function loadChannels(g){$("side-head").textContent=g.name;$("channels").replaceChildren();const d=await api("guilds/"+g.id+"/channels");const buckets=new Map();for(const c of d.channels){const key=c.category_id||"__uncategorized";if(!buckets.has(key))buckets.set(key,[]);buckets.get(key).push(c)}const addChannel=c=>{const b=document.createElement("button");b.className="channel";const mark=document.createElement("span");mark.className="hash";mark.textContent=c.type==="thread"?"↳":"#";const label=document.createElement("span");label.textContent=c.name;b.append(mark,label);b.onclick=()=>openChannel(c.id,c.name);$("channels").append(b)};const addGroup=(name,items)=>{const head=document.createElement("button");head.className="channel-category";head.textContent="⌄  "+name;head.style.cssText="width:100%;text-align:left;background:transparent;border:0;color:#888;padding:12px 8px 5px;font-size:10px;letter-spacing:.1em;text-transform:uppercase";const group=document.createElement("div");for(const c of items)addChannel(c);const nodes=[...$("channels").children].slice(-items.length);nodes.forEach(n=>group.append(n));head.onclick=()=>{const hidden=group.classList.toggle("hidden");head.textContent=(hidden?"›  ":"⌄  ")+name};$("channels").append(head,group)};for(const cat of (d.categories||[]).sort((a,b)=>a.position-b.position)){const items=buckets.get(cat.id)||[];if(items.length)addGroup(cat.name,items);buckets.delete(cat.id)}const loose=buckets.get("__uncategorized")||[];if(loose.length)addGroup("Text channels",loose);if(innerWidth<=700)$("side").classList.add("mobile-open")}
-async function loadDms(){const d=await api("dms");$("side-head").textContent="Direct Messages";$("channels").replaceChildren();for(const x of d.dms){const b=document.createElement("button");b.className="channel";b.textContent="●  "+x.name;b.onclick=()=>openChannel(x.id,x.name);$("channels").append(b)}}
+async function loadDms(){const d=await api("dms");$("side-head").textContent="Direct Messages";const box=$("channels");box.replaceChildren();const recent=document.createElement("div");recent.className="section-title";recent.textContent="RECENT CONVERSATIONS";box.append(recent);for(const x of d.dms){const b=document.createElement("button");b.className="channel";b.textContent="●  "+x.name;b.onclick=()=>openChannel(x.id,x.name);box.append(b)}const peopleTitle=document.createElement("div");peopleTitle.className="section-title";peopleTitle.textContent="SERVER MEMBERS";box.append(peopleTitle);const search=document.createElement("input");search.id="people-search";search.placeholder="Search people…";search.setAttribute("aria-label","Search server members");search.style.cssText="width:calc(100% - 16px);margin:4px 8px 8px;padding:9px";box.append(search);const list=document.createElement("div");list.id="people-list";box.append(list);let timer=null;search.oninput=()=>{clearTimeout(timer);timer=setTimeout(()=>loadPeople(search.value),220)};loadPeople("")}
+async function loadPeople(query){const list=$("people-list");if(!list)return;try{const d=await api("people"+(query?"?q="+encodeURIComponent(query):""));list.replaceChildren();for(const p of d.people){const b=document.createElement("button");b.className="channel";b.textContent="●  "+p.name+(p.guilds?.length?" · "+p.guilds[0]:"");b.title="@"+p.username+" · "+(p.guilds||[]).join(", ");b.onclick=()=>openDm(p.id,p.name);list.append(b)}if(!d.people.length){const empty=document.createElement("div");empty.className="muted";empty.style.cssText="padding:8px 12px;font-size:12px";empty.textContent=query?"No matching members":"No cached server members";list.append(empty)}}catch(e){toast("Couldn't load people: "+e.message)}}
+async function openDm(userId,name){try{const d=await api("dms/open",{method:"POST",body:JSON.stringify({user_id:userId})});await openChannel(d.id,d.name||name);loadDms()}catch(e){toast(e.message)}}
 async function openChannel(id,name){activeChannel=String(id);const selected=activeChannel;stopTypingPoll();stopMessagePoll();lastMessageId=null;replyTo=null;$("replying").classList.add("hidden");$("chat-title").textContent=name;$("chat-sub").textContent="";$("messages").replaceChildren();if(innerWidth<=700)$("side").classList.remove("mobile-open");try{const d=await api("channels/"+selected+"/messages?limit=60");if(selected!==activeChannel)return;for(const m of d.messages){renderMessage(m);lastMessageId=m.id}requestAnimationFrame(scrollMessagesToBottom);startTypingPoll(selected);startMessagePoll(selected)}catch(e){if(selected===activeChannel)toast("Couldn't load Discord history: "+e.message)}}
 function stopMessagePoll(){if(messagePoll)clearInterval(messagePoll);messagePoll=null;messagePollBusy=false}
 function startMessagePoll(channelId){stopMessagePoll();const poll=async()=>{if(activeChannel!==channelId||messagePollBusy)return;messagePollBusy=true;try{const query=lastMessageId?"&after="+encodeURIComponent(lastMessageId):"";const d=await api("channels/"+channelId+"/messages?limit=100"+query);if(activeChannel!==channelId)return;for(const m of d.messages){if(m.id===lastMessageId)continue;if($("messages").querySelector('[data-id="'+CSS.escape(m.id)+'"]'))continue;renderMessage(m);lastMessageId=m.id}}catch(e){console.warn("Pilot live feed:",e)}finally{messagePollBusy=false}};messagePoll=setInterval(poll,2200)}
