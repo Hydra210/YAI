@@ -2911,7 +2911,7 @@ async def _reply(message: discord.Message, roast: bool = False):
         except Exception:
             log.exception("couldn't save incoming attachment to temporary storage")
     status_message = None
-    if not roast and not pilot_control.is_active():
+    if not roast and not pilot_control.is_active() and pilot_control.indicator_enabled("thinking"):
         try:
             thinking_path = Path(__file__).with_name("Media") / "thinking.gif"
             status_message = await message.channel.send(
@@ -2919,6 +2919,7 @@ async def _reply(message: discord.Message, roast: bool = False):
                 allowed_mentions=discord.AllowedMentions.none(),
             )
             sctx.status_message = status_message
+            pilot_control.register_indicator(status_message, "thinking")
         except Exception:
             log.warning("couldn't send thinking GIF status", exc_info=True)
     try:
@@ -2928,6 +2929,7 @@ async def _reply(message: discord.Message, roast: bool = False):
         )
     finally:
         if status_message is not None:
+            pilot_control.unregister_indicator(status_message.id)
             await delete_quietly(message.channel.id, status_message.id)
     if pilot_control.is_active() or not reply:
         return  # Pilot took control, or Yuki chose not to add another message
@@ -3406,6 +3408,12 @@ async def on_resumed():
 @client.event
 async def on_disconnect():
     log.warning("gateway disconnected (discord.py will reconnect on its own)")
+
+
+@client.event
+async def on_typing(channel, user, when):
+    if pilot_control.is_active():
+        pilot_control.record_typing(channel, user)
 
 
 @client.event
