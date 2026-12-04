@@ -343,6 +343,10 @@ def setup_pilot(app: web.Application, context) -> None:
         try:
             cid = int(request.match_info["channel_id"])
             limit = min(100, max(1, int(request.query.get("limit", "60"))))
+            after_raw = request.query.get("after")
+            after_id = int(after_raw) if after_raw else None
+            if after_id is not None and after_id <= 0:
+                raise ValueError("invalid message cursor")
         except (ValueError, TypeError):
             return web.json_response({"error": "invalid channel"}, status=400)
         channel = client.get_channel(cid)
@@ -361,7 +365,17 @@ def setup_pilot(app: web.Application, context) -> None:
                 return web.json_response({"error": "missing thread or history permission"}, status=403)
         rows = []
         try:
-            async for m in channel.history(limit=limit, oldest_first=True):
+            if after_id is None:
+                # Discord returns newest-first by default. Reverse this page so the
+                # browser receives chronological messages ending at the real latest one.
+                page = [m async for m in channel.history(limit=limit)]
+                page.reverse()
+            else:
+                # Incremental live-feed poll: only messages newer than the last ID.
+                page = [m async for m in channel.history(
+                    limit=limit, after=discord.Object(id=after_id), oldest_first=True
+                )]
+            for m in page:
                 rows.append({"id": str(m.id), "content": m.content,
                              "author": {"id": str(m.author.id), "name": m.author.display_name,
                                         "avatar": str(m.author.display_avatar.url),
@@ -654,7 +668,7 @@ input{background:#0b0b0b;color:white;border:1px solid var(--line);border-radius:
 <div id="confirm" class="hidden"><div class="modal"><div class="tiny">MANUAL OVERRIDE / CONFIRMATION</div><h2>Enter Yuki Pilot?</h2><p>Yuki will stop all automatic conversational replies across servers, channels, DMs and slash commands. Incoming messages will appear here for you to handle.</p><p class="muted">Closing this page or losing its heartbeat restores normal automation.</p><div class="modal-actions"><button id="cancel-enter">cancel</button><button id="confirm-enter">yes, take control</button></div></div></div>
 <div id="notice"></div><section id="control-panel" class="panel hidden"><div class="tiny">SYSTEMS / RUNTIME OVERRIDES</div><h3 id="panel-title">Flight systems</h3><div id="panel-content"></div><button id="panel-close" style="margin-top:12px">close panel</button></section><div id="context" class="context hidden"></div>
 <script>
-const $=id=>document.getElementById(id);let csrf="",activeChannel=null,replyTo=null,afterNotice="",heartbeat=null,noticeTimer=null,typingPoll=null,lastTypingPing=0,typingTimer=null;
+const $=id=>document.getElementById(id);let csrf="",activeChannel=null,replyTo=null,afterNotice="",heartbeat=null,noticeTimer=null,typingPoll=null,lastTypingPing=0,typingTimer=null,messagePoll=null,lastMessageId=null,messagePollBusy=false;
 async function api(path,opts={}){const headers={"content-type":"application/json",...(opts.method&&opts.method!=="GET"?{"X-Pilot-CSRF":csrf}:{}),...(opts.headers||{})};const r=await fetch("/pilot/api/"+path,{...opts,headers,credentials:"same-origin",cache:"no-store"});const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||"request failed ("+r.status+")");return d}
 function showApp(){ $("login").classList.add("hidden");$("app").classList.remove("hidden");loadGuilds();loadDms();syncStatus(); }
 $("login-form").onsubmit=async e=>{e.preventDefault();try{const r=await fetch("/pilot/api/login",{method:"POST",headers:{"content-type":"application/json"},credentials:"same-origin",body:JSON.stringify({password:$("password").value})});const d=await r.json();if(!r.ok)throw Error(d.error);csrf=d.csrf;$("password").value="";showApp()}catch(e){$("login-error").textContent=e.message}};
@@ -666,7 +680,9 @@ function paintStatus(on,owned=on){$("pilot-pip").classList.toggle("live",on&&own
 async function loadGuilds(){const d=await api("guilds");$("servers").replaceChildren();const home=document.createElement("button");home.className="server";home.textContent="DM";home.title="Direct messages";home.onclick=loadDms;$("servers").append(home);for(const g of d.guilds){const b=document.createElement("button");b.className="server";b.title=g.name;if(g.icon){const im=document.createElement("img");im.src=g.icon;im.alt="";b.append(im)}else b.textContent=g.name.slice(0,2).toUpperCase();b.onclick=()=>loadChannels(g);$("servers").append(b)}$("status-left").textContent=d.guilds.length+" SERVERS / "+(d.bot_ready?"BOT ONLINE":"BOT CONNECTING")}
 async function loadChannels(g){$("side-head").textContent=g.name;$("channels").replaceChildren();const d=await api("guilds/"+g.id+"/channels");const buckets=new Map();for(const c of d.channels){const key=c.category_id||"__uncategorized";if(!buckets.has(key))buckets.set(key,[]);buckets.get(key).push(c)}const addChannel=c=>{const b=document.createElement("button");b.className="channel";const mark=document.createElement("span");mark.className="hash";mark.textContent=c.type==="thread"?"↳":"#";const label=document.createElement("span");label.textContent=c.name;b.append(mark,label);b.onclick=()=>openChannel(c.id,c.name);$("channels").append(b)};const addGroup=(name,items)=>{const head=document.createElement("button");head.className="channel-category";head.textContent="⌄  "+name;head.style.cssText="width:100%;text-align:left;background:transparent;border:0;color:#888;padding:12px 8px 5px;font-size:10px;letter-spacing:.1em;text-transform:uppercase";const group=document.createElement("div");for(const c of items)addChannel(c);const nodes=[...$("channels").children].slice(-items.length);nodes.forEach(n=>group.append(n));head.onclick=()=>{const hidden=group.classList.toggle("hidden");head.textContent=(hidden?"›  ":"⌄  ")+name};$("channels").append(head,group)};for(const cat of (d.categories||[]).sort((a,b)=>a.position-b.position)){const items=buckets.get(cat.id)||[];if(items.length)addGroup(cat.name,items);buckets.delete(cat.id)}const loose=buckets.get("__uncategorized")||[];if(loose.length)addGroup("Text channels",loose);if(innerWidth<=700)$("side").classList.add("mobile-open")}
 async function loadDms(){const d=await api("dms");$("side-head").textContent="Direct Messages";$("channels").replaceChildren();for(const x of d.dms){const b=document.createElement("button");b.className="channel";b.textContent="●  "+x.name;b.onclick=()=>openChannel(x.id,x.name);$("channels").append(b)}}
-async function openChannel(id,name){activeChannel=String(id);const selected=activeChannel;stopTypingPoll();replyTo=null;$("replying").classList.add("hidden");$("chat-title").textContent=name;$("chat-sub").textContent="";$("messages").replaceChildren();if(innerWidth<=700)$("side").classList.remove("mobile-open");const d=await api("channels/"+selected+"/messages");if(selected!==activeChannel)return;for(const m of d.messages)renderMessage(m);$("messages").scrollTop=$("messages").scrollHeight;startTypingPoll(selected); }
+async function openChannel(id,name){activeChannel=String(id);const selected=activeChannel;stopTypingPoll();stopMessagePoll();lastMessageId=null;replyTo=null;$("replying").classList.add("hidden");$("chat-title").textContent=name;$("chat-sub").textContent="";$("messages").replaceChildren();if(innerWidth<=700)$("side").classList.remove("mobile-open");try{const d=await api("channels/"+selected+"/messages?limit=60");if(selected!==activeChannel)return;for(const m of d.messages){renderMessage(m);lastMessageId=m.id}requestAnimationFrame(scrollMessagesToBottom);startTypingPoll(selected);startMessagePoll(selected)}catch(e){if(selected===activeChannel)toast("Couldn't load Discord history: "+e.message)}}
+function stopMessagePoll(){if(messagePoll)clearInterval(messagePoll);messagePoll=null;messagePollBusy=false}
+function startMessagePoll(channelId){stopMessagePoll();const poll=async()=>{if(activeChannel!==channelId||messagePollBusy)return;messagePollBusy=true;try{const query=lastMessageId?"&after="+encodeURIComponent(lastMessageId):"";const d=await api("channels/"+channelId+"/messages?limit=100"+query);if(activeChannel!==channelId)return;for(const m of d.messages){if(m.id===lastMessageId)continue;if($("messages").querySelector('[data-id="'+CSS.escape(m.id)+'"]'))continue;renderMessage(m);lastMessageId=m.id}}catch(e){console.warn("Pilot live feed:",e)}finally{messagePollBusy=false}};messagePoll=setInterval(poll,2200)}
 function scrollMessagesToBottom(){const box=$("messages");box.scrollTop=box.scrollHeight}
 function startTypingPoll(channelId){stopTypingPoll();const poll=async()=>{if(activeChannel!==channelId)return;try{const d=await api("typing?channel_id="+encodeURIComponent(channelId));const names=d.users.map(x=>x.name);$("chat-sub").textContent=names.length?names.join(", ")+(names.length===1?" is typing…":" are typing…"):""}catch{} };poll();typingPoll=setInterval(poll,1800)}
 function stopTypingPoll(){if(typingPoll)clearInterval(typingPoll);typingPoll=null;$("chat-sub").textContent=""}
