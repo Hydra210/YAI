@@ -470,8 +470,10 @@ def setup_pilot(app: web.Application, context) -> None:
         try:
             body = await request.json()
             key, enabled = body.get("key"), body.get("enabled")
+            if key not in INDICATORS or type(enabled) is not bool:
+                return web.json_response({"error": "unknown indicator or invalid value"}, status=400)
             await set_indicator(key, enabled)
-        except (ValueError, TypeError, Exception) as exc:
+        except Exception as exc:
             return web.json_response({"error": str(exc) or "invalid indicator request"}, status=400)
         return web.json_response({"ok": True, "key": key, "enabled": INDICATORS[key]})
 
@@ -634,7 +636,7 @@ input{background:#0b0b0b;color:white;border:1px solid var(--line);border-radius:
  .composer{gap:5px;padding:5px}.composer textarea{min-height:40px;max-height:100px;padding:9px 7px;font-size:16px}
  .composer button{padding:9px 10px}
  .statusbar{font-size:9px;padding:0 8px}
- .top{padding:0 8px}.brand{font-size:12px}.top-right{gap:5px}.top-right .wide{display:none}
+ .top{padding:0 8px}.brand{font-size:12px}.top-right{gap:5px}.top-right .tiny{display:none}.top-right .wide{display:none}
  #mobile-systems{display:inline-flex}
  #mobile-enter{display:inline-flex;padding:6px 9px;font-size:11px}
  #chat-sub{font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:34vw}
