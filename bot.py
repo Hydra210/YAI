@@ -2928,9 +2928,10 @@ async def _reply(message: discord.Message, roast: bool = False):
             message.author.id, message.author.display_name, text, mentioned, sctx, unprompted=roast,
         )
     finally:
-        if status_message is not None:
-            pilot_control.unregister_indicator(status_message.id)
-            await delete_quietly(message.channel.id, status_message.id)
+        active_status = getattr(sctx, "status_message", None) or status_message
+        if active_status is not None:
+            pilot_control.unregister_indicator(active_status.id)
+            await delete_quietly(message.channel.id, active_status.id)
     if pilot_control.is_active() or not reply:
         return  # Pilot took control, or Yuki chose not to add another message
     if reply:
