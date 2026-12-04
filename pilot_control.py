@@ -437,9 +437,38 @@ async function loadGuilds(){const d=await api("guilds");$("servers").replaceChil
 async function loadChannels(g){$("side-head").textContent=g.name;$("channels").replaceChildren();const d=await api("guilds/"+g.id+"/channels");for(const c of d.channels){const b=document.createElement("button");b.className="channel";b.innerHTML='<span class="hash">#</span><span></span>';b.lastChild.textContent=c.name;b.onclick=()=>openChannel(c.id,c.name);$("channels").append(b)}if(innerWidth<=700)$("side").classList.add("mobile-open")}
 async function loadDms(){const d=await api("dms");$("side-head").textContent="Direct Messages";$("channels").replaceChildren();for(const x of d.dms){const b=document.createElement("button");b.className="channel";b.textContent="●  "+x.name;b.onclick=()=>openChannel(x.id,x.name);$("channels").append(b)}}
 async function openChannel(id,name){activeChannel=id;replyTo=null;$("replying").classList.add("hidden");$("chat-title").textContent=name;$("chat-sub").textContent="";$("messages").replaceChildren();if(innerWidth<=700)$("side").classList.remove("mobile-open");const d=await api("channels/"+id+"/messages");for(const m of d.messages)renderMessage(m);$("messages").scrollTop=$("messages").scrollHeight}
-function renderMessage(m){const el=document.createElement("article");el.className="msg";el.dataset.id=m.id;const av=document.createElement("img");av.className="avatar";av.src=m.author.avatar;av.alt="";const body=document.createElement("div");body.className="msg-body";const meta=document.createElement("div");meta.className="msg-meta";const name=document.createElement("b");name.textContent=m.author.name;const time=document.createElement("span");time.className="time";time.textContent=new Date(m.created_at).toLocaleString();meta.append(name,time);const txt=document.createElement("div");txt.className="msg-text";txt.textContent=m.content||"";body.append(meta,txt);el.append(av,body);const actions=document.createElement("div");actions.className="msg-actions";for(const [label,fn] of [["↩",()=>setReply(m.id,m.author.name,m.content)],["⋯",()=>showContext(el,m)]]){const b=document.createElement("button");b.textContent=label;b.onclick=fn;actions.append(b)}el.append(actions);let sx=0,sy=0,longPress=null;el.addEventListener("touchstart",e=>{sx=e.touches[0].clientX;sy=e.touches[0].clientY;longPress=setTimeout(()=>showContext(el,m),550)},{passive:true});el.addEventListener("touchend",e=>{clearTimeout(longPress);const dx=e.changedTouches[0].clientX-sx,dy=e.changedTouches[0].clientY-sy;if(dx< -65&&Math.abs(dy)<45)setReply(m.id,m.author.name,m.content)});el.addEventListener("contextmenu",e=>{e.preventDefault();showContext(el,m)});$("messages").append(el)}
+function renderMessage(m){
+ const el=document.createElement("article");el.className="msg";el.dataset.id=m.id;
+ const av=document.createElement("img");av.className="avatar";av.src=m.author.avatar;av.alt="";
+ const body=document.createElement("div");body.className="msg-body";
+ if(m.reply_to){const rp=document.createElement("div");rp.className="reply-preview";rp.textContent="↪ reply to "+m.reply_to;body.append(rp)}
+ const meta=document.createElement("div");meta.className="msg-meta";
+ const name=document.createElement("b");name.textContent=m.author.name;
+ const time=document.createElement("span");time.className="time";time.textContent=new Date(m.created_at).toLocaleString();meta.append(name,time);
+ const txt=document.createElement("div");txt.className="msg-text";txt.textContent=m.content||"";body.append(meta,txt);
+ for(const a of (m.attachments||[])){const link=document.createElement("a");link.href=a.url;link.target="_blank";link.rel="noopener noreferrer";link.textContent="📎 "+a.name;link.style.display="block";link.style.color="#aaa";body.append(link)}
+ if((m.reactions||[]).length){const reacts=document.createElement("div");reacts.style.marginTop="7px";for(const r of m.reactions){const b=document.createElement("button");b.textContent=r.emoji+" "+r.count;b.style.padding="3px 7px";b.onclick=()=>runMessageAction(m,"react",null,r.emoji);reacts.append(b)}body.append(reacts)}
+ el.append(av,body);
+ const actions=document.createElement("div");actions.className="msg-actions";
+ for(const [label,fn] of [["↩",()=>setReply(m.id,m.author.name,m.content)],["⋯",()=>showContext(el,m)]]){const b=document.createElement("button");b.textContent=label;b.onclick=fn;actions.append(b)}
+ el.append(actions);
+ let sx=0,sy=0,longPress=null,didLong=false;
+ el.addEventListener("touchstart",e=>{sx=e.touches[0].clientX;sy=e.touches[0].clientY;didLong=false;longPress=setTimeout(()=>{didLong=true;showContext(el,m)},550)},{passive:true});
+ el.addEventListener("touchend",e=>{clearTimeout(longPress);const dx=e.changedTouches[0].clientX-sx,dy=e.changedTouches[0].clientY-sy;if(!didLong&&dx< -65&&Math.abs(dy)<45)setReply(m.id,m.author.name,m.content)});
+ el.addEventListener("contextmenu",e=>{e.preventDefault();showContext(el,m)});
+ $("messages").append(el)
+}
+async function runMessageAction(m,action,content,emoji){try{await api("message-action",{method:"POST",body:JSON.stringify({channel_id:activeChannel,message_id:m.id,action,content,emoji})});await openChannel(activeChannel,$("chat-title").textContent)}catch(e){toast(e.message)}}
+
 function setReply(id,name,content){replyTo=id;$("replying").textContent="Replying to "+name+": "+(content||"").slice(0,100)+"  ×";$("replying").classList.remove("hidden");$("replying").onclick=()=>{replyTo=null;$("replying").classList.add("hidden")};$("message-input").focus()}
-function showContext(el,m){const c=$("context");c.replaceChildren();for(const [label,fn] of [["Reply",()=>setReply(m.id,m.author.name,m.content)],["Copy text",()=>navigator.clipboard.writeText(m.content||"")],["Close",()=>c.classList.add("hidden")]]){const b=document.createElement("button");b.textContent=label;b.onclick=()=>{fn();c.classList.add("hidden")};c.append(b)}const r=el.getBoundingClientRect();c.style.left=Math.min(r.left,innerWidth-175)+"px";c.style.top=Math.min(r.bottom,innerHeight-120)+"px";c.classList.remove("hidden")}
+function showContext(el,m){
+ const c=$("context");c.replaceChildren();
+ const actions=[["Reply",()=>setReply(m.id,m.author.name,m.content)],["Add reaction · 💀",()=>runMessageAction(m,"react",null,"💀")],["Add reaction · 😂",()=>runMessageAction(m,"react",null,"😂")],["Add reaction · 👍",()=>runMessageAction(m,"react",null,"👍")],["Copy text",()=>navigator.clipboard.writeText(m.content||"")],["Exit Yuki Pilot",()=>stopPilot()]];
+ if(m.is_yuki){actions.splice(4,0,["Edit message",async()=>{const value=prompt("Edit Yuki's message",m.content||"");if(value!==null)await runMessageAction(m,"edit",value)}],["Delete message",()=>{if(confirm("Delete this Yuki message?"))runMessageAction(m,"delete")}])}
+ actions.push(["Close",()=>c.classList.add("hidden")]);
+ for(const [label,fn] of actions){const b=document.createElement("button");b.textContent=label;b.onclick=()=>{fn();c.classList.add("hidden")};c.append(b)}
+ const r=el.getBoundingClientRect();c.style.left=Math.min(r.left,innerWidth-175)+"px";c.style.top=Math.min(r.bottom,innerHeight-220)+"px";c.classList.remove("hidden")
+}
 document.addEventListener("click",e=>{if(!$("context").contains(e.target))$("context").classList.add("hidden")});
 $("composer").onsubmit=async e=>{e.preventDefault();if(!activeChannel)return;const input=$("message-input"),content=input.value.trim();if(!content)return;input.value="";try{await api("send",{method:"POST",body:JSON.stringify({channel_id:activeChannel,content,reply_to:replyTo})});replyTo=null;$("replying").classList.add("hidden");await openChannel(activeChannel,$("chat-title").textContent)}catch(e){toast(e.message)}};
 $("message-input").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();$("composer").requestSubmit()}});
@@ -447,7 +476,7 @@ $("systems").onclick=openSystems;$("diagnostics").onclick=openDiagnostics;$("pan
 $("confirm-enter").onclick=async()=>{try{await api("start",{method:"POST",body:"{}"});$("confirm").classList.add("hidden");paintStatus(true);heartbeat=setInterval(async()=>{try{await api("heartbeat",{method:"POST",body:"{}"});await pollNotices()}catch(e){stopHeartbeat();paintStatus(false);toast("Pilot lease ended; automation restored")}},5000);await pollNotices()}catch(e){toast(e.message)}};
 async function stopPilot(){stopHeartbeat();try{await api("stop",{method:"POST",body:"{}"})}catch(e){}paintStatus(false)}
 function stopHeartbeat(){if(heartbeat)clearInterval(heartbeat);heartbeat=null}
-$("exit").onclick=stopPilot;window.addEventListener("pagehide",()=>{if(heartbeat){const blob=new Blob(["{}"],{type:"application/json"});navigator.sendBeacon("/pilot/api/stop",blob)}});
+$("exit").onclick=stopPilot;window.addEventListener("pagehide",()=>{if(heartbeat){fetch("/pilot/api/stop",{method:"POST",headers:{"content-type":"application/json","X-Pilot-CSRF":csrf},body:"{}",credentials:"same-origin",keepalive:true})}});
 async function pollNotices(){const d=await api("notifications"+(afterNotice?"?after="+encodeURIComponent(afterNotice):""));for(const n of d.notifications){afterNotice=n.id;toast(n.author.name+" · "+n.guild+" / #"+n.channel+": "+n.content.slice(0,130),()=>openChannel(n.channel_id,n.channel))}}
 function toast(text,action){const n=document.createElement("div");n.className="toast";n.textContent=text;if(action)n.onclick=action;$("notice").prepend(n);setTimeout(()=>n.remove(),9000)}
 function lockOut(){$("app").classList.add("hidden");$("login").classList.remove("hidden");stopHeartbeat()}
