@@ -915,7 +915,8 @@ class Mod:
                 pass
 
         # Pilot keeps moderation logging and warning reactions, but suppresses automatic chat replies.
-        if silent:
+        is_silent = silent if callable(silent) else lambda: bool(silent)
+        if is_silent():
             log.info("Pilot mode: recorded %s violation by %s without sending an automatic reminder", category, author.id)
             return
 
@@ -945,6 +946,9 @@ class Mod:
             users=[discord.Object(id=author.id), *ping_users], roles=ping_roles,
         )
         await pacing.pace(guild.id)  # never faster than one message every couple of seconds in a server
+        if is_silent():
+            log.info("Pilot mode activated before moderation reminder send; suppressing message")
+            return
         try:
             sent = await message.reply(content, allowed_mentions=allowed, mention_author=False)
         except discord.HTTPException:
