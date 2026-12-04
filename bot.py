@@ -3422,7 +3422,7 @@ async def on_message(message: discord.Message):
             try:
                 broken = mod.detect(message)
                 if broken:
-                    spawn(mod.enforce(message, broken, silent=pilot_active))
+                    spawn(mod.enforce(message, broken, silent=pilot_control.is_active))
             except Exception:
                 log.exception("rule check failed")
         return
@@ -3497,7 +3497,7 @@ async def on_message_edit(before: discord.Message, after: discord.Message):
             log.exception("rule check failed on an edited message")
             broken = None
         if broken:
-            spawn(mod.enforce(after, broken, silent=pilot_control.is_active()))
+            spawn(mod.enforce(after, broken, silent=pilot_control.is_active))
     text = render_content(after)
     if text:
         await run(mem.edit_message, after.id, text)
