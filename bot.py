@@ -2936,7 +2936,7 @@ async def _reply(message: discord.Message, roast: bool = False):
         async with message.channel.typing():
             await typing_pause(len(MULTI_MESSAGE_RE.sub("", reply)), typing_started)
 
-    if not channel_policy.conversation_allowed(mem, message.guild, message.channel):
+    if pilot_control.is_active() or not channel_policy.conversation_allowed(mem, message.guild, message.channel):
         return
     if roast and not reply:
         return
@@ -3082,7 +3082,7 @@ async def react_to(message: discord.Message) -> None:
 
 def maybe_react(message: discord.Message) -> None:
     """Now and then he reacts to a message that wasn't for him. Code decides when, the model (or keyword rules) picks the emoji."""
-    if (REACT_CHANCE <= 0 or message.guild is None or message.author.id in mem.optouts
+    if (pilot_control.is_active() or REACT_CHANCE <= 0 or message.guild is None or message.author.id in mem.optouts
             or not channel_policy.conversation_allowed(mem, message.guild, message.channel)):
         return
     if not mod.settings(message.guild.id).get("reactions", True):  # staff turned emoji reactions off in the web dashboard
@@ -3412,6 +3412,9 @@ async def on_disconnect():
 async def on_message(message: discord.Message):
     if message.author.bot:
         return
+    pilot_active = pilot_control.is_active()
+    if pilot_active:
+        pilot_control.notify(message)
     denied = yuki_ban_reason(message.author.id, message.guild.id if message.guild else None)
     if denied:
         # Keep ordinary server moderation active, but disable all Yuki chat/learning/reactions.
@@ -3419,13 +3422,10 @@ async def on_message(message: discord.Message):
             try:
                 broken = mod.detect(message)
                 if broken:
-                    spawn(mod.enforce(message, broken))
+                    spawn(mod.enforce(message, broken, silent=pilot_active))
             except Exception:
                 log.exception("rule check failed")
         return
-    pilot_active = pilot_control.is_active()
-    if pilot_active:
-        pilot_control.notify(message)
     try:
         await log_message(message)
     except Exception:
@@ -3498,7 +3498,7 @@ async def on_message_edit(before: discord.Message, after: discord.Message):
             log.exception("rule check failed on an edited message")
             broken = None
         if broken:
-            spawn(mod.enforce(after, broken))
+            spawn(mod.enforce(after, broken, silent=pilot_control.is_active()))
     text = render_content(after)
     if text:
         await run(mem.edit_message, after.id, text)
