@@ -114,7 +114,13 @@ def setup_pilot(app: web.Application, context) -> None:
 
     async def page(_request):
         return web.Response(text=PILOT_HTML, content_type="text/html",
-                            headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY"})
+                            headers={
+                                "Cache-Control": "no-store",
+                                "X-Content-Type-Options": "nosniff",
+                                "Referrer-Policy": "no-referrer",
+                                "X-Frame-Options": "DENY",
+                                "Content-Security-Policy": "default-src 'none'; img-src 'self' https://cdn.discordapp.com https://media.discordapp.net; media-src 'self' https://cdn.discordapp.com https://media.discordapp.net; style-src 'self' 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; form-action 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'",
+                            })
 
     login_failures: dict[str, list[float]] = {}
 
@@ -127,6 +133,8 @@ def setup_pilot(app: web.Application, context) -> None:
         login_failures[ip] = recent
         if len(recent) >= 10:
             return web.json_response({"error": "too many attempts; try again later"}, status=429)
+        if not csrf_ok(request):
+            return web.json_response({"error": "request verification failed"}, status=403)
         try:
             body = await request.json()
         except Exception:
@@ -166,6 +174,7 @@ def setup_pilot(app: web.Application, context) -> None:
             "notifications": len(NOTIFICATIONS),
             "bot_ready": client.is_ready(),
             "guild_count": len(client.guilds),
+            "owned": bool(ACTIVE and ACTIVE.get("session") == request.cookies.get(cookie, "")),
         })
 
     async def start(request):
@@ -215,16 +224,31 @@ def setup_pilot(app: web.Application, context) -> None:
         if guild is None:
             return web.json_response({"error": "server unavailable"}, status=404)
         me = guild.me
+        categories = [
+            {"id": str(category.id), "name": category.name, "position": category.position}
+            for category in guild.categories
+            if me and category.permissions_for(me).view_channel
+        ]
         rows = []
         for channel in list(guild.channels) + list(guild.threads):
             if not isinstance(channel, (discord.TextChannel, discord.Thread)):
                 continue
             if me and not channel.permissions_for(me).view_channel:
                 continue
-            rows.append({"id": str(channel.id), "name": channel.name,
-                         "type": "thread" if isinstance(channel, discord.Thread) else "text",
-                         "parent_id": str(channel.category_id) if getattr(channel, "category_id", None) else None})
-        return web.json_response({"channels": rows, "guild": {"id": str(guild.id), "name": guild.name}})
+            parent = getattr(channel, "parent", None) if isinstance(channel, discord.Thread) else channel
+            category_id = getattr(parent, "category_id", None)
+            rows.append({
+                "id": str(channel.id), "name": channel.name,
+                "type": "thread" if isinstance(channel, discord.Thread) else "text",
+                "category_id": str(category_id) if category_id else None,
+                "parent_id": str(channel.parent_id) if isinstance(channel, discord.Thread) else None,
+                "position": getattr(channel, "position", 0),
+            })
+        rows.sort(key=lambda item: (item["position"], item["name"].casefold()))
+        return web.json_response({
+            "channels": rows, "categories": categories,
+            "guild": {"id": str(guild.id), "name": guild.name},
+        })
 
     async def dms(request):
         require(request)
@@ -253,8 +277,13 @@ def setup_pilot(app: web.Application, context) -> None:
             except (discord.HTTPException, discord.NotFound, discord.Forbidden):
                 return web.json_response({"error": "channel unavailable"}, status=404)
         if isinstance(channel, discord.TextChannel):
-            if not channel.permissions_for(channel.guild.me).read_message_history:
-                return web.json_response({"error": "missing read history permission"}, status=403)
+            perms = channel.permissions_for(channel.guild.me)
+            if not perms.view_channel or not perms.read_message_history:
+                return web.json_response({"error": "missing channel or history permission"}, status=403)
+        elif isinstance(channel, discord.Thread):
+            perms = channel.permissions_for(channel.guild.me)
+            if not perms.view_channel or not perms.read_message_history:
+                return web.json_response({"error": "missing thread or history permission"}, status=403)
         rows = []
         try:
             async for m in channel.history(limit=limit, oldest_first=True):
@@ -265,7 +294,16 @@ def setup_pilot(app: web.Application, context) -> None:
                              "created_at": m.created_at.isoformat(),
                              "edited_at": m.edited_at.isoformat() if m.edited_at else None,
                              "reply_to": str(m.reference.message_id) if m.reference and m.reference.message_id else None,
-                             "attachments": [{"url": a.url, "name": a.filename} for a in m.attachments],
+                             "attachments": [{
+                                 "url": a.url, "name": a.filename,
+                                 "content_type": a.content_type, "size": a.size,
+                             } for a in m.attachments],
+                             "embeds": [{
+                                 "title": e.title, "description": e.description,
+                                 "url": e.url,
+                                 "image": e.image.url if e.image else None,
+                                 "thumbnail": e.thumbnail.url if e.thumbnail else None,
+                             } for e in m.embeds],
                              "reactions": [{"emoji": str(r.emoji), "count": r.count} for r in m.reactions]})
         except (discord.HTTPException, discord.Forbidden):
             return web.json_response({"error": "could not read messages"}, status=403)
@@ -284,7 +322,16 @@ def setup_pilot(app: web.Application, context) -> None:
             return web.json_response({"error": "message must contain 1–1900 characters"}, status=400)
         channel = client.get_channel(cid)
         if channel is None:
-            return web.json_response({"error": "channel unavailable"}, status=404)
+            try:
+                channel = await client.fetch_channel(cid)
+            except (discord.HTTPException, discord.Forbidden, discord.NotFound):
+                return web.json_response({"error": "channel unavailable"}, status=404)
+        if isinstance(channel, (discord.TextChannel, discord.Thread)):
+            perms = channel.permissions_for(channel.guild.me)
+            if not perms.view_channel or not perms.send_messages:
+                return web.json_response({"error": "Yuki cannot send in this channel"}, status=403)
+        elif not isinstance(channel, (discord.DMChannel, discord.GroupChannel)):
+            return web.json_response({"error": "unsupported conversation type"}, status=400)
         kwargs = {"allowed_mentions": discord.AllowedMentions.none()}
         if reply_id:
             try:
@@ -389,9 +436,15 @@ def setup_pilot(app: web.Application, context) -> None:
     async def notification_list(request):
         require(request)
         after = request.query.get("after", "")
-        items = [x for x in NOTIFICATIONS if not after or x["id"] > after]
+        try:
+            after_id = int(after) if after else 0
+        except ValueError:
+            return web.json_response({"error": "invalid notification cursor"}, status=400)
+        items = [x for x in NOTIFICATIONS if int(x["id"]) > after_id]
+        items.sort(key=lambda item: int(item["id"]))
         return web.json_response({"notifications": items[-80:]})
 
+    app._client_max_size = min(app._client_max_size, MAX_BODY)
     app.router.add_get("/pilot", page)
     app.router.add_post("/pilot/api/login", login)
     app.router.add_post("/pilot/api/logout", logout)
