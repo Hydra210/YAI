@@ -518,7 +518,7 @@ async def start_web_server():
     # The dashboard and owner-only Pilot control plane share the bot event loop.
     from dashboard_auth import setup_dashboard
     setup_dashboard(app, sys.modules[__name__])
-    pilot_control.setup_pilot(app, client)
+    pilot_control.setup_pilot(app, sys.modules[__name__])
     # OAuth callbacks contain short-lived codes in the query string; never log them.
     runner = web.AppRunner(app, access_log=None)
     await runner.setup()
