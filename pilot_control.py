@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hmac
 import json
+import re
 import secrets
 import time
 from urllib.parse import urlsplit
@@ -28,6 +29,20 @@ def is_active() -> bool:
     if ACTIVE and ACTIVE.get("until", 0) <= time.monotonic():
         ACTIVE = None
     return ACTIVE is not None
+
+
+def is_explicit_dm_request(content: str) -> bool:
+    """Recognize a direct, positive request to DM the person who wrote the message."""
+    text = content or ""
+    asks_for_dm = bool(re.search(
+        r"\b(dm|message|text)\s+me\b|\bsend me (?:a )?(?:dm|message|private message)\b|\bmessage me privately\b|\bhit me up in dms\b",
+        text, re.I,
+    ))
+    rejects_dm = bool(re.search(
+        r"\b(don't|do not|never|stop|can't|cannot)\b.{0,24}\b(dm|message|text)\b",
+        text, re.I,
+    ))
+    return asks_for_dm and not rejects_dm
 
 
 def notify_interaction(interaction: discord.Interaction) -> None:
