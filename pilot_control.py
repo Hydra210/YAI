@@ -7,6 +7,7 @@ automatically restores normal bot behavior.
 """
 from __future__ import annotations
 
+import asyncio
 import hmac
 import json
 import re
@@ -25,6 +26,9 @@ TYPING_USERS: dict[str, dict[str, dict]] = {}
 LEASE_SECONDS = 20
 MAX_NOTIFICATIONS = 150
 MAX_BODY = 16_384
+PEOPLE_CACHE: dict[int, tuple[float, list]] = {}
+PEOPLE_CACHE_TTL = 300
+PEOPLE_FETCH_LOCK = asyncio.Lock()
 
 
 def is_active() -> bool:
@@ -338,24 +342,48 @@ def setup_pilot(app: web.Application, context) -> None:
                              ", ".join(u.display_name for u in channel.recipients[:3]), "type": "group"})
         return web.json_response({"dms": rows})
 
+    async def cached_guild_members(guild):
+        cached = PEOPLE_CACHE.get(guild.id)
+        if cached and time.monotonic() - cached[0] < PEOPLE_CACHE_TTL:
+            return cached[1]
+        # Do not assume guild.members is complete: it can be empty/partial when
+        # startup chunking has not finished. Fetch the complete member list via
+        # Discord's member endpoint and cache it briefly for search requests.
+        async with PEOPLE_FETCH_LOCK:
+            cached = PEOPLE_CACHE.get(guild.id)
+            if cached and time.monotonic() - cached[0] < PEOPLE_CACHE_TTL:
+                return cached[1]
+            members = [member async for member in guild.fetch_members(limit=None)]
+            PEOPLE_CACHE[guild.id] = (time.monotonic(), members)
+            return members
+
     async def people(request):
         require(request)
         query = request.query.get("q", "").strip().casefold()[:80]
         found = {}
-        for guild in client.guilds:
-            for member in guild.members:
-                if member.bot or (client.user and member.id == client.user.id):
-                    continue
-                name = member.display_name or member.name
-                username = member.name
-                if query and query not in name.casefold() and query not in username.casefold():
-                    continue
-                row = found.setdefault(str(member.id), {
-                    "id": str(member.id), "name": name, "username": username,
-                    "avatar": str(member.display_avatar.url), "guilds": []
-                })
-                if guild.name not in row["guilds"] and len(row["guilds"]) < 8:
-                    row["guilds"].append(guild.name)
+        try:
+            for guild in client.guilds:
+                for member in await cached_guild_members(guild):
+                    if member.bot or (client.user and member.id == client.user.id):
+                        continue
+                    name = member.display_name or member.name
+                    username = member.name
+                    if query and query not in name.casefold() and query not in username.casefold():
+                        continue
+                    row = found.setdefault(str(member.id), {
+                        "id": str(member.id), "name": name, "username": username,
+                        "avatar": str(member.display_avatar.url), "guilds": []
+                    })
+                    if guild.name not in row["guilds"] and len(row["guilds"]) < 8:
+                        row["guilds"].append(guild.name)
+        except discord.Forbidden:
+            return web.json_response({
+                "error": "Discord refused the member list. Enable Server Members Intent in the Developer Portal, then restart Yuki."
+            }, status=403)
+        except discord.HTTPException:
+            return web.json_response({
+                "error": "Discord could not return the server member list. Check the bot connection and Server Members Intent."
+            }, status=502)
         rows = sorted(found.values(), key=lambda item: item["name"].casefold())[:1500]
         return web.json_response({"people": rows, "count": len(found)})
 
@@ -368,10 +396,27 @@ def setup_pilot(app: web.Application, context) -> None:
                 raise ValueError
         except Exception:
             return web.json_response({"error": "invalid user"}, status=400)
-        # Only allow people in a server shared with Yuki; this is a conversation
-        # launcher, not a directory of arbitrary Discord accounts.
-        member = next((guild.get_member(user_id) for guild in client.guilds
-                       if guild.get_member(user_id) is not None), None)
+        # Only allow people in a server shared with Yuki; resolve through the
+        # complete cached member list, not only the gateway's partial member cache.
+        member = None
+        try:
+            for guild in client.guilds:
+                member = guild.get_member(user_id)
+                if member is None:
+                    cached = PEOPLE_CACHE.get(guild.id)
+                    if cached and time.monotonic() - cached[0] < PEOPLE_CACHE_TTL:
+                        member = next((m for m in cached[1] if m.id == user_id), None)
+                if member is None:
+                    try:
+                        member = await guild.fetch_member(user_id)
+                    except discord.NotFound:
+                        continue
+                if member is not None:
+                    break
+        except discord.Forbidden:
+            return web.json_response({
+                "error": "Discord refused member lookup. Enable Server Members Intent in the Developer Portal, then restart Yuki."
+            }, status=403)
         if member is None:
             return web.json_response({"error": "user is not in a server shared with Yuki"}, status=404)
         try:
@@ -670,7 +715,7 @@ input{background:#0b0b0b;color:white;border:1px solid var(--line);border-radius:
 .servers{background:#0c0c0c;border-right:1px solid var(--line);padding:10px 8px;overflow:auto;display:flex;flex-direction:column;gap:8px;align-items:center}
 .server{width:44px;height:44px;border-radius:15px;padding:0;display:grid;place-items:center;font-weight:650;background:#1a1a1a;overflow:hidden}.server img{width:100%;height:100%;object-fit:cover}
 .side{background:#101010;border-right:1px solid var(--line);min-width:0;overflow:auto}.side-head{padding:15px;border-bottom:1px solid var(--line);font-weight:600}
-.section{padding:12px 10px 5px}.section-title{font-size:10px;color:#777;letter-spacing:.12em;margin:10px 8px}.channel{width:100%;display:flex;gap:8px;align-items:center;text-align:left;background:transparent;border:0;color:#aaa;padding:8px;border-radius:5px;overflow:hidden}.channel.active,.channel:hover{background:#222;color:#fff}.channel .hash{color:#666;font-size:16px}
+.section{padding:12px 10px 5px}.section-title{font-size:10px;color:#777;letter-spacing:.12em;margin:10px 8px}.channel{width:100%;display:flex;gap:8px;align-items:center;text-align:left;background:transparent;border:0;color:#aaa;padding:8px;border-radius:5px;overflow:hidden}.channel.active,.channel:hover{background:#222;color:#fff}.channel .hash{color:#666;font-size:16px}.people-row{gap:9px}.people-avatar{width:34px;height:34px;flex:0 0 34px;padding:0;border:0;border-radius:50%;overflow:hidden;background:#292929}.people-avatar img{width:100%;height:100%;object-fit:cover}.people-name{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.profile-backdrop{position:fixed;inset:0;z-index:35;background:#000b;display:grid;place-items:center;padding:18px}.profile-card{width:min(340px,100%);background:#151515;border:1px solid #444;border-radius:14px;padding:20px;text-align:center;box-shadow:0 18px 60px #000}.profile-card .profile-avatar{width:88px;height:88px;border-radius:50%;object-fit:cover;background:#292929}.profile-card h3{margin:12px 0 3px}.profile-card .profile-meta{color:#888;font-size:12px;line-height:1.5;margin:8px 0 16px}.profile-actions{display:flex;justify-content:center;gap:8px}
 .chat{min-width:0;min-height:0;height:100%;overflow:hidden;display:grid;grid-template-rows:52px minmax(0,1fr) auto;background:#111}.chat-head{border-bottom:1px solid var(--line);display:flex;align-items:center;padding:0 18px;gap:10px;min-width:0}.chat-head strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .messages{min-height:0;min-width:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:18px max(14px,3vw);display:flex;flex-direction:column;gap:2px}.empty{margin:auto;color:#666;text-align:center}
 .msg{position:relative;display:flex;flex-shrink:0;gap:12px;padding:7px 8px;border-radius:6px;min-width:0;touch-action:pan-y}.msg:hover{background:#171717}.avatar{width:36px;height:36px;flex:0 0 36px;border-radius:50%;object-fit:cover;background:#292929}.msg-body{min-width:0;flex:1}.msg-meta{display:flex;align-items:baseline;gap:9px;flex-wrap:wrap}.msg-meta b{font-weight:600}.time{font-size:10px;color:#777}.msg-text{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.45;color:#ddd}.msg-actions{position:absolute;right:8px;top:-12px;display:none;background:#222;border:1px solid #333;border-radius:7px;padding:3px;z-index:2}.msg:hover .msg-actions{display:flex}.msg-actions button{padding:4px 7px;border:0;background:transparent}
@@ -711,7 +756,7 @@ input{background:#0b0b0b;color:white;border:1px solid var(--line);border-radius:
 <div class="layout"><nav id="servers" class="servers"></nav><aside id="side" class="side"><div id="side-head" class="side-head">Select a server</div><div id="channels"></div></aside><main class="chat"><header class="chat-head"><button id="mobile-menu" class="hidden">☰</button><button id="mobile-systems" class="hidden" title="Flight systems">⚙</button><span class="muted">#</span><strong id="chat-title">Select a conversation</strong><span class="muted" id="chat-sub"></span></header><section id="messages" class="messages"><div class="empty">Select a server, channel or DM</div></section><footer class="composer-wrap"><div id="replying" class="replying hidden"></div><form id="composer" class="composer"><textarea id="message-input" placeholder="Enter Pilot mode to send as Yuki" rows="1" disabled></textarea><button type="submit" disabled>send</button></form></footer></main></div>
 <footer class="statusbar"><span id="status-left">SYSTEM READY</span><span>CONTROL LINK / ENCRYPTED SESSION</span></footer></section>
 <div id="confirm" class="hidden"><div class="modal"><div class="tiny">MANUAL OVERRIDE / CONFIRMATION</div><h2>Enter Yuki Pilot?</h2><p>Yuki will stop all automatic conversational replies across servers, channels, DMs and slash commands. Incoming messages will appear here for you to handle.</p><p class="muted">Closing this page or losing its heartbeat restores normal automation.</p><div class="modal-actions"><button id="cancel-enter">cancel</button><button id="confirm-enter">yes, take control</button></div></div></div>
-<div id="notice"></div><section id="control-panel" class="panel hidden"><div class="tiny">SYSTEMS / RUNTIME OVERRIDES</div><h3 id="panel-title">Flight systems</h3><div id="panel-content"></div><button id="panel-close" style="margin-top:12px">close panel</button></section><div id="context" class="context hidden"></div>
+<div id="notice"></div><section id="profile-modal" class="profile-backdrop hidden" role="dialog" aria-modal="true" aria-label="Discord profile"><div class="profile-card" id="profile-card"></div></section><section id="control-panel" class="panel hidden"><div class="tiny">SYSTEMS / RUNTIME OVERRIDES</div><h3 id="panel-title">Flight systems</h3><div id="panel-content"></div><button id="panel-close" style="margin-top:12px">close panel</button></section><div id="context" class="context hidden"></div>
 <script>
 const $=id=>document.getElementById(id);let csrf="",activeChannel=null,replyTo=null,afterNotice="",heartbeat=null,noticeTimer=null,typingPoll=null,lastTypingPing=0,typingTimer=null,messagePoll=null,lastMessageId=null,messagePollBusy=false;
 async function api(path,opts={}){const headers={"content-type":"application/json",...(opts.method&&opts.method!=="GET"?{"X-Pilot-CSRF":csrf}:{}),...(opts.headers||{})};const r=await fetch("/pilot/api/"+path,{...opts,headers,credentials:"same-origin",cache:"no-store"});const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||"request failed ("+r.status+")");return d}
@@ -725,7 +770,9 @@ function paintStatus(on,owned=on){$("pilot-pip").classList.toggle("live",on&&own
 async function loadGuilds(){const d=await api("guilds");$("servers").replaceChildren();const home=document.createElement("button");home.className="server";home.textContent="DM";home.title="Direct messages";home.onclick=loadDms;$("servers").append(home);for(const g of d.guilds){const b=document.createElement("button");b.className="server";b.title=g.name;if(g.icon){const im=document.createElement("img");im.src=g.icon;im.alt="";b.append(im)}else b.textContent=g.name.slice(0,2).toUpperCase();b.onclick=()=>loadChannels(g);$("servers").append(b)}$("status-left").textContent=d.guilds.length+" SERVERS / "+(d.bot_ready?"BOT ONLINE":"BOT CONNECTING")}
 async function loadChannels(g){$("side-head").textContent=g.name;$("channels").replaceChildren();const d=await api("guilds/"+g.id+"/channels");const buckets=new Map();for(const c of d.channels){const key=c.category_id||"__uncategorized";if(!buckets.has(key))buckets.set(key,[]);buckets.get(key).push(c)}const addChannel=c=>{const b=document.createElement("button");b.className="channel";const mark=document.createElement("span");mark.className="hash";mark.textContent=c.type==="thread"?"↳":"#";const label=document.createElement("span");label.textContent=c.name;b.append(mark,label);b.onclick=()=>openChannel(c.id,c.name);$("channels").append(b)};const addGroup=(name,items)=>{const head=document.createElement("button");head.className="channel-category";head.textContent="⌄  "+name;head.style.cssText="width:100%;text-align:left;background:transparent;border:0;color:#888;padding:12px 8px 5px;font-size:10px;letter-spacing:.1em;text-transform:uppercase";const group=document.createElement("div");for(const c of items)addChannel(c);const nodes=[...$("channels").children].slice(-items.length);nodes.forEach(n=>group.append(n));head.onclick=()=>{const hidden=group.classList.toggle("hidden");head.textContent=(hidden?"›  ":"⌄  ")+name};$("channels").append(head,group)};for(const cat of (d.categories||[]).sort((a,b)=>a.position-b.position)){const items=buckets.get(cat.id)||[];if(items.length)addGroup(cat.name,items);buckets.delete(cat.id)}const loose=buckets.get("__uncategorized")||[];if(loose.length)addGroup("Text channels",loose);if(innerWidth<=700)$("side").classList.add("mobile-open")}
 async function loadDms(){const d=await api("dms");$("side-head").textContent="Direct Messages";const box=$("channels");box.replaceChildren();const recent=document.createElement("div");recent.className="section-title";recent.textContent="RECENT CONVERSATIONS";box.append(recent);for(const x of d.dms){const b=document.createElement("button");b.className="channel";b.textContent="●  "+x.name;b.onclick=()=>openChannel(x.id,x.name);box.append(b)}const peopleTitle=document.createElement("div");peopleTitle.className="section-title";peopleTitle.textContent="SERVER MEMBERS";box.append(peopleTitle);const search=document.createElement("input");search.id="people-search";search.placeholder="Search people…";search.setAttribute("aria-label","Search server members");search.style.cssText="width:calc(100% - 16px);margin:4px 8px 8px;padding:9px";box.append(search);const list=document.createElement("div");list.id="people-list";box.append(list);let timer=null;search.oninput=()=>{clearTimeout(timer);timer=setTimeout(()=>loadPeople(search.value),220)};loadPeople("")}
-async function loadPeople(query){const list=$("people-list");if(!list)return;try{const d=await api("people"+(query?"?q="+encodeURIComponent(query):""));list.replaceChildren();for(const p of d.people){const b=document.createElement("button");b.className="channel";b.textContent="●  "+p.name+(p.guilds?.length?" · "+p.guilds[0]:"");b.title="@"+p.username+" · "+(p.guilds||[]).join(", ");b.onclick=()=>openDm(p.id,p.name);list.append(b)}if(!d.people.length){const empty=document.createElement("div");empty.className="muted";empty.style.cssText="padding:8px 12px;font-size:12px";empty.textContent=query?"No matching members":"No cached server members";list.append(empty)}}catch(e){toast("Couldn't load people: "+e.message)}}
+async function loadPeople(query){const list=$("people-list");if(!list)return;try{const d=await api("people"+(query?"?q="+encodeURIComponent(query):""));list.replaceChildren();for(const p of d.people){const row=document.createElement("div");row.className="channel people-row";const avatar=document.createElement("button");avatar.className="people-avatar";avatar.type="button";avatar.title="View "+p.name+"'s profile";const img=document.createElement("img");img.src=p.avatar||"";img.alt="";img.onerror=()=>{img.removeAttribute("src")};avatar.append(img);avatar.onclick=e=>{e.stopPropagation();showProfile(p)};const name=document.createElement("button");name.type="button";name.className="people-name";name.style.cssText="background:transparent;border:0;padding:7px 0;text-align:left";name.textContent=p.name+(p.guilds?.length?" · "+p.guilds[0]:"");name.title="@"+p.username+" · "+(p.guilds||[]).join(", ");name.onclick=()=>openDm(p.id,p.name);row.append(avatar,name);list.append(row)}if(!d.people.length){const empty=document.createElement("div");empty.className="muted";empty.style.cssText="padding:8px 12px;font-size:12px";empty.textContent=query?"No matching members":"No members returned. If Yuki is in servers, check Server Members Intent in the Discord Developer Portal.";list.append(empty)}}catch(e){list.replaceChildren();const empty=document.createElement("div");empty.className="muted";empty.style.cssText="padding:8px 12px;font-size:12px";empty.textContent=e.message;list.append(empty)}}
+function showProfile(p){const card=$("profile-card");card.replaceChildren();const img=document.createElement("img");img.className="profile-avatar";img.src=p.avatar||"";img.alt="";const title=document.createElement("h3");title.textContent=p.name;const user=document.createElement("div");user.className="muted";user.textContent="@"+p.username;const meta=document.createElement("div");meta.className="profile-meta";meta.textContent="Shared servers: "+((p.guilds||[]).join(", ")||"Unknown");const actions=document.createElement("div");actions.className="profile-actions";const message=document.createElement("button");message.textContent="Message";message.onclick=()=>{$("profile-modal").classList.add("hidden");openDm(p.id,p.name)};const close=document.createElement("button");close.textContent="Close";close.onclick=()=>$("profile-modal").classList.add("hidden");actions.append(message,close);card.append(img,title,user,meta,actions);$("profile-modal").classList.remove("hidden")}
+$("profile-modal").onclick=e=>{if(e.target===$("profile-modal"))$("profile-modal").classList.add("hidden")};
 async function openDm(userId,name){try{const d=await api("dms/open",{method:"POST",body:JSON.stringify({user_id:userId})});await openChannel(d.id,d.name||name);loadDms()}catch(e){toast(e.message)}}
 async function openChannel(id,name){activeChannel=String(id);const selected=activeChannel;stopTypingPoll();stopMessagePoll();lastMessageId=null;replyTo=null;$("replying").classList.add("hidden");$("chat-title").textContent=name;$("chat-sub").textContent="";$("messages").replaceChildren();if(innerWidth<=700)$("side").classList.remove("mobile-open");try{const d=await api("channels/"+selected+"/messages?limit=60");if(selected!==activeChannel)return;for(const m of d.messages){renderMessage(m);lastMessageId=m.id}requestAnimationFrame(scrollMessagesToBottom);startTypingPoll(selected);startMessagePoll(selected)}catch(e){if(selected===activeChannel)toast("Couldn't load Discord history: "+e.message)}}
 function stopMessagePoll(){if(messagePoll)clearInterval(messagePoll);messagePoll=null;messagePollBusy=false}
