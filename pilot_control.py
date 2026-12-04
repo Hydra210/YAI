@@ -229,7 +229,7 @@ def setup_pilot(app: web.Application, context) -> None:
                 rows.append({"id": str(m.id), "content": m.content,
                              "author": {"id": str(m.author.id), "name": m.author.display_name,
                                         "avatar": str(m.author.display_avatar.url),
-                                        "bot": bool(m.author.bot)},
+                                        "bot": bool(m.author.bot), "is_yuki": bool(client.user and m.author.id == client.user.id)},
                              "created_at": m.created_at.isoformat(),
                              "edited_at": m.edited_at.isoformat() if m.edited_at else None,
                              "reply_to": str(m.reference.message_id) if m.reference and m.reference.message_id else None,
@@ -318,6 +318,42 @@ def setup_pilot(app: web.Application, context) -> None:
             "pilot_active": is_active(), "pending_notifications": len(NOTIFICATIONS),
         })
 
+    async def message_action(request):
+        require(request)
+        try:
+            body = await request.json()
+            cid, mid = int(body.get("channel_id")), int(body.get("message_id"))
+            action = body.get("action")
+        except Exception:
+            return web.json_response({"error": "invalid request"}, status=400)
+        channel = client.get_channel(cid)
+        if channel is None:
+            return web.json_response({"error": "channel unavailable"}, status=404)
+        try:
+            message = await channel.fetch_message(mid)
+        except (discord.HTTPException, discord.Forbidden):
+            return web.json_response({"error": "message unavailable"}, status=404)
+        if action in ("edit", "delete") and (not client.user or message.author.id != client.user.id):
+            return web.json_response({"error": "Yuki can only edit or delete his own messages"}, status=403)
+        try:
+            if action == "edit":
+                content = body.get("content", "")
+                if not isinstance(content, str) or not content.strip() or len(content) > 1900:
+                    return web.json_response({"error": "message must contain 1–1900 characters"}, status=400)
+                await message.edit(content=content.strip(), allowed_mentions=discord.AllowedMentions.none())
+            elif action == "delete":
+                await message.delete()
+            elif action == "react":
+                emoji = body.get("emoji", "")
+                if not isinstance(emoji, str) or not emoji or len(emoji) > 32:
+                    return web.json_response({"error": "invalid reaction"}, status=400)
+                await message.add_reaction(emoji)
+            else:
+                return web.json_response({"error": "unknown action"}, status=400)
+        except (discord.HTTPException, discord.Forbidden):
+            return web.json_response({"error": "Discord refused that action"}, status=403)
+        return web.json_response({"ok": True})
+
     async def notification_list(request):
         require(request)
         after = request.query.get("after", "")
@@ -339,6 +375,7 @@ def setup_pilot(app: web.Application, context) -> None:
     app.router.add_get("/pilot/api/guilds/{guild_id}/channels", channels)
     app.router.add_get("/pilot/api/channels/{channel_id}/messages", messages)
     app.router.add_post("/pilot/api/send", send)
+    app.router.add_post("/pilot/api/message-action", message_action)
     app.router.add_get("/pilot/api/notifications", notification_list)
 
 
