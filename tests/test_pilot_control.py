@@ -8,6 +8,20 @@ from aiohttp.test_utils import TestClient, TestServer
 import pilot_control
 
 
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def reset_pilot_state():
+    pilot_control.ACTIVE = None
+    pilot_control.SESSIONS.clear()
+    pilot_control.NOTIFICATIONS.clear()
+    yield
+    pilot_control.ACTIVE = None
+    pilot_control.SESSIONS.clear()
+    pilot_control.NOTIFICATIONS.clear()
+
+
 def test_dm_request_requires_a_positive_request_from_the_sender():
     assert pilot_control.is_explicit_dm_request("yuki can you DM me?")
     assert pilot_control.is_explicit_dm_request("message me privately")
