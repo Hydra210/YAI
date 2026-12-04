@@ -2877,6 +2877,8 @@ async def log_message(message: discord.Message):
 
 
 async def _reply(message: discord.Message, roast: bool = False):
+    if pilot_control.is_active():
+        return
     if not channel_policy.conversation_allowed(mem, message.guild, message.channel):
         return
     scope = scope_of(message)
@@ -2887,7 +2889,7 @@ async def _reply(message: discord.Message, roast: bool = False):
     has_attachment = bool(message.attachments)
     if not text and not has_attachment:
         await pacing.pace(message.guild.id if message.guild else None)
-        if not channel_policy.conversation_allowed(mem, message.guild, message.channel):
+        if pilot_control.is_active() or not channel_policy.conversation_allowed(mem, message.guild, message.channel):
             return
         await message.reply("...what. i was napping")
         return
@@ -2909,7 +2911,7 @@ async def _reply(message: discord.Message, roast: bool = False):
         except Exception:
             log.exception("couldn't save incoming attachment to temporary storage")
     status_message = None
-    if not roast:
+    if not roast and not pilot_control.is_active():
         try:
             thinking_path = Path(__file__).with_name("Media") / "thinking.gif"
             status_message = await message.channel.send(
@@ -2927,8 +2929,8 @@ async def _reply(message: discord.Message, roast: bool = False):
     finally:
         if status_message is not None:
             await delete_quietly(message.channel.id, status_message.id)
-    if not reply:
-        return  # Yuki chose not to add another message; the conversation is already complete
+    if pilot_control.is_active() or not reply:
+        return  # Pilot took control, or Yuki chose not to add another message
     if reply:
         typing_started = time.monotonic()
         async with message.channel.typing():
@@ -2950,6 +2952,8 @@ async def _reply(message: discord.Message, roast: bool = False):
 
 async def handle_reply(message: discord.Message, roast: bool = False):
     """One reply, fully isolated: its own task, a hard timeout, and it can never take other chats down with it."""
+    if pilot_control.is_active():
+        return
     if not channel_policy.conversation_allowed(mem, message.guild, message.channel):
         return
     if yuki_ban_reason(message.author.id, message.guild.id if message.guild else None):
@@ -2963,7 +2967,7 @@ async def handle_reply(message: discord.Message, roast: bool = False):
         if gate == "warn":
             with contextlib.suppress(Exception):
                 await pacing.pace(message.guild.id if message.guild else None)
-                if channel_policy.conversation_allowed(mem, message.guild, message.channel):
+                if not pilot_control.is_active() and channel_policy.conversation_allowed(mem, message.guild, message.channel):
                     await message.reply("ok that's too many messages too fast, i'm ignoring you for a minute",
                                         mention_author=False, allowed_mentions=discord.AllowedMentions.none())
             return
@@ -2983,7 +2987,7 @@ async def handle_reply(message: discord.Message, roast: bool = False):
         if not roast:
             with contextlib.suppress(Exception):
                 await pacing.pace(message.guild.id if message.guild else None)
-                if channel_policy.conversation_allowed(mem, message.guild, message.channel):
+                if not pilot_control.is_active() and channel_policy.conversation_allowed(mem, message.guild, message.channel):
                     await message.reply("my brain lagged out, try again", mention_author=False)
     except Exception:
         STATS["errors"] += 1
@@ -2999,6 +3003,8 @@ _roast_last: dict[int, float] = {}
 
 def maybe_roast(message: discord.Message) -> None:
     """Now and then Yuki butts in on a message from his rival that wasn't aimed at him. Code decides, the AI only words it."""
+    if pilot_control.is_active():
+        return
     if (message.guild is None or not channel_policy.conversation_allowed(mem, message.guild, message.channel)
             or message.author.id in mem.optouts or len(message.content.strip()) < 8):
         return
@@ -3056,13 +3062,13 @@ async def pick_reaction(message: discord.Message) -> str | None:
 
 async def react_to(message: discord.Message) -> None:
     try:
-        if not channel_policy.conversation_allowed(mem, message.guild, message.channel):
+        if pilot_control.is_active() or not channel_policy.conversation_allowed(mem, message.guild, message.channel):
             return
         emoji = await pick_reaction(message)
         if not emoji:
             log.info("reaction: nothing fit, skipped")
             return
-        if not channel_policy.conversation_allowed(mem, message.guild, message.channel):
+        if pilot_control.is_active() or not channel_policy.conversation_allowed(mem, message.guild, message.channel):
             return
         await message.add_reaction(emoji)
         log.info("reaction: %s in #%s", emoji, getattr(message.channel, "name", message.channel.id))
@@ -3417,6 +3423,9 @@ async def on_message(message: discord.Message):
             except Exception:
                 log.exception("rule check failed")
         return
+    pilot_active = pilot_control.is_active()
+    if pilot_active:
+        pilot_control.notify(message)
     try:
         await log_message(message)
     except Exception:
@@ -3438,8 +3447,7 @@ async def on_message(message: discord.Message):
             spawn(mod.enforce(message, broken))  # the AI is only used to word the reminder
             return
     # Manual Pilot captures incoming chat and suspends all conversational automation.
-    if pilot_control.is_active():
-        pilot_control.notify(message)
+    if pilot_active or pilot_control.is_active():
         return
 
     # Only the person explicitly asking Yuki for a DM receives one; no other member is contacted.
