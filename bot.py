@@ -38,6 +38,7 @@ import groq_orchestrator
 import safety
 import skills
 import tool_runtime
+import pilot_control
 import slang
 from memory import Memory
 from moderation import TIER_LABEL, Mod
@@ -514,9 +515,10 @@ async def start_web_server():
     app.router.add_get("/keys.json", keys_json)
     app.router.add_post("/keys/add", keys_edit)
     app.router.add_post("/keys/remove", keys_edit)
-    # The dashboard shares the bot's event loop and in-memory settings cache.
+    # The dashboard and owner-only Pilot control plane share the bot event loop.
     from dashboard_auth import setup_dashboard
     setup_dashboard(app, sys.modules[__name__])
+    pilot_control.setup_pilot(app, client)
     # OAuth callbacks contain short-lived codes in the query string; never log them.
     runner = web.AppRunner(app, access_log=None)
     await runner.setup()
@@ -1029,10 +1031,21 @@ async def run(fn, *args):
     return await asyncio.to_thread(fn, *args)
 
 
+class PilotAwareCommandTree(app_commands.CommandTree):
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        # Slash commands must not produce automatic replies while the owner is piloting.
+        return not pilot_control.is_active()
+
+    async def on_error(self, interaction: discord.Interaction, error: Exception) -> None:
+        if pilot_control.is_active():
+            return
+        log.error("application command failed: %s", type(error).__name__, exc_info=error)
+
+
 class YukiClient(discord.Client):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
-        self.tree = app_commands.CommandTree(self)
+        self.tree = PilotAwareCommandTree(self)
 
     async def setup_hook(self):
         await start_web_server()
@@ -3418,6 +3431,26 @@ async def on_message(message: discord.Message):
         if broken:
             spawn(mod.enforce(message, broken))  # the AI is only used to word the reminder
             return
+    # Manual Pilot captures incoming chat and suspends all conversational automation.
+    if pilot_control.is_active():
+        pilot_control.notify(message)
+        return
+
+    # Only the person explicitly asking Yuki for a DM receives one; no other member is contacted.
+    if (message.guild is not None and should_respond(message)
+            and re.search(r"\\b(dm|message|text)\\s+me\\b|\\bsend me a dm\\b", message.content or "", re.I)):
+        try:
+            dm = await message.author.create_dm()
+            await dm.send("you asked me to DM you — what's up?",
+                          allowed_mentions=discord.AllowedMentions.none())
+        except discord.Forbidden:
+            with contextlib.suppress(Exception):
+                await message.reply("i couldn't DM you — check your server privacy settings",
+                                    mention_author=False, allowed_mentions=discord.AllowedMentions.none())
+        except discord.HTTPException:
+            log.warning("could not open requested DM for user %s", message.author.id)
+        return
+
     try:
         if await slang_learner.check_answer(message):  # someone explained a word he asked about
             return
