@@ -2722,6 +2722,9 @@ def split_reply(text: str, limit: int = 1900) -> list:
 
 
 async def send_reply(message: discord.Message, reply: str, files) -> discord.Message | None:
+    # A reply already in flight when Pilot was enabled must not leak out afterward.
+    if pilot_control.is_active():
+        return None
     if not channel_policy.conversation_allowed(mem, message.guild, message.channel):
         return None
     policy = ping_policy(message.guild.id if message.guild else 0)
@@ -3438,7 +3441,7 @@ async def on_message(message: discord.Message):
 
     # Only the person explicitly asking Yuki for a DM receives one; no other member is contacted.
     if (message.guild is not None and should_respond(message)
-            and re.search(r"\\b(dm|message|text)\\s+me\\b|\\bsend me a dm\\b", message.content or "", re.I)):
+            and re.search(r"\b(dm|message|text)\s+me\b|\bsend me a dm\b", message.content or "", re.I)):
         try:
             dm = await message.author.create_dm()
             await dm.send("you asked me to DM you — what's up?",
