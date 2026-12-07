@@ -78,6 +78,12 @@ export function createPreviewAdapter(): PilotApi {
       const q = query.trim().toLowerCase();
       return clone(snapshot.people.filter((person) => !q || `${person.displayName} ${person.handle} ${person.role}`.toLowerCase().includes(q)));
     },
+    async openExistingDirectMessage(channelId, name) {
+      const messages = clone(conversations.get(channelId) ?? []);
+      conversations.set(channelId, messages);
+      snapshot = { ...snapshot, conversationId: channelId, conversationName: name, messages, typingUsers: [] };
+      return { conversationId: channelId, conversationName: name, messages };
+    },
     async openDirectMessage(personId) {
       const conversationId = `preview-dm:${personId}`;
       if (!conversations.has(conversationId)) conversations.set(conversationId, []);

@@ -3,11 +3,11 @@ import type { ReactNode } from "react";
 import {
   Activity, ArrowLeft, Bell, BellOff, Bot, Check, CheckCheck, ChevronDown, ChevronLeft,
   ChevronRight, CircleHelp, Clock3, Command, Crown, FileText, Hash, Headphones, Image,
-  Info, LockKeyhole, LogOut, Menu, MessageCircle, MoreHorizontal, PanelRight, Paperclip,
+  Info, LockKeyhole, LogOut, Menu, MessageCircle, MessageSquare, Megaphone, MoreHorizontal, PanelRight, Paperclip,
   Plus, Search, Send, Settings, ShieldCheck, Smile, Sparkles, Sticker, Terminal,
-  ThumbsUp, Users, X, Zap,
+  ThumbsUp, Users, Volume2, Home, X, Zap,
 } from "lucide-react";
-import type { Attachment, ConnectionState, FeatureKey, LeaseState, PilotApi, PilotMessage, PilotPerson, PilotSnapshot, PilotChannel, PilotGuild } from "./api/pilotContract";
+import type { Attachment, ConnectionState, FeatureKey, LeaseState, PilotApi, PilotMessage, PilotPerson, PilotSnapshot, PilotChannel, PilotGuild, PilotDirectMessage } from "./api/pilotContract";
 import { logoutPilot } from "./api/liveAdapter";
 
 type Page = "chat" | "people" | "control" | "notifications" | "diagnostics";
@@ -49,35 +49,42 @@ function PresenceDot({ presence }: { presence: PilotPerson["presence"] }) {
   return <span className={`presence-dot presence-${presence}`} aria-label={`Presence: ${presence}`} title={`Presence: ${presence}`} />;
 }
 
-function WorkspaceRail({ view, onNavigate, onHome, onHelp }: { view: Page; onNavigate: (page: Page) => void; onHome: () => void; onHelp: () => void }) {
+function WorkspaceRail({ guilds, selectedGuildId, view, mobileOpen, onGuild, onNavigate, onHome, onHelp }: { guilds: PilotGuild[]; selectedGuildId: string | null; view: Page; mobileOpen: boolean; onGuild: (guild: PilotGuild) => void; onNavigate: (page: Page) => void; onHome: () => void; onHelp: () => void }) {
   return (
-    <nav className="workspace-rail" aria-label="Workspace navigation">
-      <button className="rail-brand" onClick={onHome} title="Yuki Pilot workspace" aria-label="Yuki Pilot workspace"><YukiMark size={27} /></button>
+    <nav className={`workspace-rail${mobileOpen ? " mobile-rail-open" : ""}`} aria-label="Server navigation">
+      <button className={`rail-home${!selectedGuildId && view === "people" ? " rail-active" : ""}`} onClick={onHome} title="Home" aria-label="Home"><Home size={23} /></button>
       <div className="rail-divider" />
-      <button className={`rail-item${view === "chat" ? " rail-active" : ""}`} onClick={onHome} title="Pilot chat" aria-label="Pilot chat"><MessageCircle size={21} /><span className="rail-indicator" /></button>
-      <button className={`rail-item${view === "people" ? " rail-active" : ""}`} onClick={() => onNavigate("people")} title="People" aria-label="People"><Users size={21} /><span className="rail-indicator" /></button>
-      <button className={`rail-item${view === "notifications" ? " rail-active" : ""}`} onClick={() => onNavigate("notifications")} title="Notifications" aria-label="Notifications"><Bell size={20} /><span className="rail-unread" /></button>
-      <div className="rail-divider rail-divider-lower" />
-      <button className={`rail-item${view === "control" || view === "diagnostics" ? " rail-active" : ""}`} onClick={() => onNavigate("control")} title="Control Center" aria-label="Control Center"><Settings size={21} /><span className="rail-indicator" /></button>
+      <div className="rail-guild-list">
+        {guilds.map((guild) => <button key={guild.id} className={`rail-server${selectedGuildId === guild.id ? " rail-active" : ""}`} onClick={() => onGuild(guild)} title={guild.name} aria-label={guild.name} aria-current={selectedGuildId === guild.id ? "page" : undefined}>
+          <span className="rail-server-icon">{guild.icon ? <img src={guild.icon} alt="" loading="lazy" referrerPolicy="no-referrer" onError={(event) => { event.currentTarget.style.display = "none"; }} /> : guild.name.slice(0, 2).toUpperCase()}</span>
+          <span className="rail-indicator" />
+        </button>)}
+      </div>
       <div className="rail-spacer" />
-      <button className="rail-item rail-help" onClick={onHelp} title="Help and integration notes" aria-label="Help and integration notes"><CircleHelp size={20} /></button>
-      <div className="rail-profile"><Avatar name="Pilot operator" size="small" kind="person" /></div>
+      <button className={`rail-item${view === "notifications" ? " rail-active" : ""}`} onClick={() => onNavigate("notifications")} title="Notifications" aria-label="Notifications"><Bell size={20} /></button>
+      <button className={`rail-item${view === "control" || view === "diagnostics" ? " rail-active" : ""}`} onClick={() => onNavigate("control")} title="Pilot settings" aria-label="Pilot settings"><Settings size={20} /></button>
+      <button className="rail-item rail-help" onClick={onHelp} title="Help and diagnostics" aria-label="Help and diagnostics"><CircleHelp size={19} /></button>
     </nav>
   );
 }
 
-function Sidebar({ view, selectedDm, people, channels, selectedChannelId, defaultChannel, guilds, onNavigate, onChannel, onOpenDm, onCloseMobile, onOpenSearch, onToast, onLogout }: {
-  people: PilotPerson[]; channels: PilotChannel[]; guilds: PilotGuild[]; selectedChannelId: string; defaultChannel?: PilotChannel;
+function ChannelGlyph({ type }: { type: string }) {
+  if (type.toLowerCase().includes("voice")) return <Volume2 size={18} />;
+  if (type.toLowerCase().includes("forum")) return <MessageSquare size={18} />;
+  if (type.toLowerCase().includes("announcement") || type.toLowerCase().includes("news")) return <Megaphone size={18} />;
+  return <Hash size={18} />;
+}
+
+function Sidebar({ view, selectedDm, directMessages, channels, selectedChannelId, selectedGuild, onNavigate, onChannel, onOpenExistingDm, onCloseMobile, onOpenSearch, onLogout }: {
+  directMessages: PilotDirectMessage[]; channels: PilotChannel[]; selectedGuild?: PilotGuild; selectedChannelId: string;
   view: Page; selectedDm: string | null; onNavigate: (page: Page) => void; onChannel: (channel: PilotChannel) => void;
-  onOpenDm: (person: PilotPerson) => void; onCloseMobile?: () => void; onOpenSearch: () => void; onToast: (message: string) => void; onLogout: () => void;
+  onOpenExistingDm: (dm: PilotDirectMessage) => void; onCloseMobile?: () => void; onOpenSearch: () => void; onLogout: () => void;
 }) {
-  const [channelsOpen, setChannelsOpen] = useState(true);
-  const [dmsOpen, setDmsOpen] = useState(true);
+  const [collapsed, setCollapsed] = useState<string[]>([]);
   const channelClick = (channel: PilotChannel) => { onChannel(channel); onNavigate("chat"); onCloseMobile?.(); };
-  const dmClick = (person: PilotPerson) => { onOpenDm(person); onCloseMobile?.(); };
-  const groupedChannels = (guildId: string) => {
+  const groupedChannels = () => {
     const groups = new Map<string, PilotChannel[]>();
-    channels.filter((channel) => channel.guildId === guildId).forEach((channel) => {
+    [...channels].sort((a, b) => (a.position ?? 0) - (b.position ?? 0)).forEach((channel) => {
       const category = channel.categoryName || "Text Channels";
       const items = groups.get(category) ?? [];
       items.push(channel);
@@ -85,36 +92,38 @@ function Sidebar({ view, selectedDm, people, channels, selectedChannelId, defaul
     });
     return [...groups.entries()];
   };
-  const section = (title: string, open: boolean, toggle: () => void) => (
-    <button className="section-label" type="button" aria-expanded={open} onClick={toggle}><span>{title}</span><ChevronDown className={open ? "" : "chevron-collapsed"} size={13} /></button>
-  );
+  const toggleCategory = (category: string) => setCollapsed((current) => current.includes(category) ? current.filter((item) => item !== category) : [...current, category]);
 
   return (
-    <aside className="channel-sidebar" aria-label="Channels and direct messages">
+    <aside className="channel-sidebar" aria-label="Server channels and direct messages">
       <div className="sidebar-workspace">
-        <div className="workspace-heading"><span className="workspace-mark"><YukiMark size={18} /></span><div className="workspace-copy"><strong>YAI · PILOT</strong><span>Yuki control workspace</span></div><ChevronDown size={15} /></div>
+        <div className="workspace-heading"><strong>{selectedGuild?.name ?? "Direct Messages"}</strong><ChevronDown size={16} /></div>
         {onCloseMobile && <IconButton label="Close navigation" onClick={onCloseMobile}><X size={19} /></IconButton>}
       </div>
       <div className="sidebar-scroll">
-        <button className={`sidebar-nav-row${view === "chat" && !selectedDm ? " sidebar-nav-selected" : ""}`} onClick={() => defaultChannel && channelClick(defaultChannel)} disabled={!defaultChannel}><MessageCircle size={18} /><span>Yuki Pilot</span><span className="nav-unread-dot" /></button>
-        <button className={`sidebar-nav-row${view === "people" ? " sidebar-nav-selected" : ""}`} onClick={() => { onNavigate("people"); onCloseMobile?.(); }}><Users size={18} /><span>People</span></button>
-        <button className={`sidebar-nav-row${view === "notifications" ? " sidebar-nav-selected" : ""}`} onClick={() => { onNavigate("notifications"); onCloseMobile?.(); }}><Bell size={18} /><span>Notifications</span></button>
-        <button className="sidebar-nav-row sidebar-search" onClick={onOpenSearch}><Search size={18} /><span>Search channels &amp; people</span><span className="shortcut-hint">⌘ K</span></button>
-        <div className="sidebar-section">{section("SERVERS & CHANNELS", channelsOpen, () => setChannelsOpen((value) => !value))}
-          {channelsOpen && <div className="section-content">
-            {channels.length === 0 && <div className="sidebar-empty">No accessible text channels</div>}
-            {guilds.map((guild) => <div className="guild-channel-group" key={guild.id}><div className="guild-channel-heading"><span className="guild-icon-wrap"><span className="guild-icon-fallback">{guild.name.slice(0, 2).toUpperCase()}</span>{guild.icon && <img src={guild.icon} alt="" loading="lazy" referrerPolicy="no-referrer" onError={(event) => { event.currentTarget.style.display = "none"; }} />}</span><span>{guild.name}</span></div>{groupedChannels(guild.id).map(([category, items]) => <div className="guild-category-group" key={`${guild.id}-${category}`}><div className="guild-category-heading">{category}</div>{items.map((channel) => <button key={channel.id} className={`channel-row${view === "chat" && selectedChannelId === channel.id && !selectedDm ? " channel-selected" : ""}`} onClick={() => channelClick(channel)}><Hash size={17} /><span>{channel.name}</span></button>)}</div>)}</div>)}
-          </div>}
-        </div>
-        <div className="sidebar-section">{section("MEMBERS", dmsOpen, () => setDmsOpen((value) => !value))}
-          {dmsOpen && <div className="section-content dm-section">
-            {people.slice(0, 15).map((person) => <button key={person.id} className={`dm-row${selectedDm === person.id && view === "chat" ? " dm-selected" : ""}`} onClick={() => dmClick(person)}><span className="dm-avatar-wrap"><Avatar name={person.displayName} src={person.avatarUrl} size="small" /><PresenceDot presence={person.presence} /></span><span className="dm-name">{person.displayName}</span></button>)}
-            <button className="add-dm-row" onClick={() => { onNavigate("people"); onCloseMobile?.(); }}><Plus size={16} /><span>Find or start a conversation</span></button>
-          </div>}
-        </div>
+        {selectedGuild ? <>
+          <button className="server-search-row" onClick={onOpenSearch}><Search size={16} /><span>Search {selectedGuild.name}</span><kbd>⌘ K</kbd></button>
+          <div className="server-channel-list">
+            {channels.length === 0 && <div className="sidebar-empty">No accessible channels in this server</div>}
+            {groupedChannels().map(([category, items]) => <section className="guild-category-group" key={`${selectedGuild.id}-${category}`}>
+              <button className="guild-category-heading" onClick={() => toggleCategory(category)} aria-expanded={!collapsed.includes(category)}><ChevronDown size={12} className={collapsed.includes(category) ? "category-collapsed" : ""} /><span>{category}</span></button>
+              {!collapsed.includes(category) && items.map((channel) => <button key={channel.id} className={`channel-row${view === "chat" && selectedChannelId === channel.id && !selectedDm ? " channel-selected" : ""}`} onClick={() => channelClick(channel)}><ChannelGlyph type={channel.type} /><span>{channel.name}</span></button>)}
+            </section>)}
+          </div>
+          <div className="sidebar-bottom-links"><button onClick={() => { onNavigate("people"); onCloseMobile?.(); }}><Users size={17} /><span>Find people</span></button><button onClick={() => { onNavigate("control"); onCloseMobile?.(); }}><Settings size={17} /><span>Yuki Pilot settings</span></button></div>
+        </> : <>
+          <div className="dm-sidebar-title"><strong>Messages</strong><IconButton label="Find people" onClick={() => onNavigate("people")}><Plus size={18} /></IconButton></div>
+          <button className={`sidebar-nav-row${view === "people" ? " sidebar-nav-selected" : ""}`} onClick={() => { onNavigate("people"); onCloseMobile?.(); }}><Users size={18} /><span>Find people</span></button>
+          <button className="server-search-row" onClick={onOpenSearch}><Search size={16} /><span>Search conversations</span><kbd>⌘ K</kbd></button>
+          <div className="dm-sidebar-label">DIRECT MESSAGES</div>
+          <div className="section-content dm-section">
+            {directMessages.map((dm) => <button key={dm.id} className={`dm-row${selectedDm === dm.id && view === "chat" ? " dm-selected" : ""}`} onClick={() => { onOpenExistingDm(dm); onCloseMobile?.(); }}><span className="dm-avatar-wrap">{dm.avatarUrl ? <Avatar name={dm.name} src={dm.avatarUrl} size="small" /> : <span className="dm-group-avatar"><Users size={16} /></span>}</span><span className="dm-name">{dm.name}</span></button>)}
+            {directMessages.length === 0 && <div className="sidebar-empty">No existing DMs. Use Find people to start one.</div>}
+          </div>
+        </>}
       </div>
       <div className="sidebar-footer">
-        <div className="user-mini"><div className="avatar avatar-person avatar-small">PO</div><div className="user-mini-copy"><strong>Pilot operator</strong><span>Live session</span></div><IconButton label="Lock Pilot session" onClick={onLogout}><LogOut size={17} /></IconButton></div>
+        <div className="user-mini"><div className="avatar avatar-person avatar-small">PO</div><div className="user-mini-copy"><strong>Pilot operator</strong><span>Authenticated session</span></div><IconButton label="Lock Pilot session" onClick={onLogout}><LogOut size={17} /></IconButton></div>
       </div>
     </aside>
   );
@@ -233,12 +242,11 @@ function Conversation({ snapshot, conversationName, isDm, api, onToast, onProfil
   return (
     <div className="conversation-layout">
       <div className="conversation-scroll" ref={listRef} role="log" aria-label={`${conversationName} conversation`} aria-live="polite">
-        <div className="channel-welcome">
+        {messages.length === 0 && <div className="channel-welcome">
           <div className="welcome-glyph"><Hash size={31} /></div>
           <h1>{isDm ? conversationName : `Welcome to #${conversationName}`}</h1>
-          <p>{isDm ? "A direct conversation with this Discord member." : "This is the beginning of the conversation."}</p>
-          <span className="welcome-note"><Info size={13} />{snapshot.mode === "preview" ? isDm ? "DIRECT MESSAGE" : "LIVE PILOT CONVERSATION" : "PILOT CONVERSATION"}</span>
-        </div>
+          <p>{isDm ? `This is the beginning of your direct message with ${conversationName}.` : "This is the beginning of this channel."}</p>
+        </div>}
         {messages.length > 0 && <div className="messages-date-divider"><span />TODAY<span /></div>}
         <div className="message-list">{messages.map((message, index) => <MessageRow key={message.id} message={message} grouped={index > 0 && messages[index - 1].authorId === message.authorId && !message.deleted} onProfile={onProfile} onReact={(id, emoji) => void react(id, emoji).catch(() => onToast("Discord refused to add that reaction."))} onEdit={edit} onDelete={remove} onReply={(name) => setReplyTo(name)} onCopy={(text) => void copy(text)} onToast={onToast} />)}</div>
         {messages.length === 0 && <div className="empty-state dm-no-history"><MessageCircle size={22} /><strong>{snapshot.mode === "preview" ? isDm ? "No messages in this DM" : "No messages in this conversation" : snapshot.connection === "permission-denied" ? "Message history access denied" : snapshot.connection === "connected" ? "No messages yet" : "Message history unavailable"}</strong><span>{snapshot.mode === "preview" ? "Live history isn't connected; messages you send appear only in this preview." : snapshot.connection === "connected" ? "Start a conversation when you're ready." : "Reconnect or check permissions to load message history."}</span></div>}
@@ -250,16 +258,14 @@ function Conversation({ snapshot, conversationName, isDm, api, onToast, onProfil
 }
 
 function Header({ view, snapshot, conversationName, conversationAvatar, isDm, onToggleDetails, detailsOpen, onOpenSearch, onOpenNotifications, onBack, onToast }: { view: Page; snapshot: PilotSnapshot; conversationName: string; conversationAvatar?: string; isDm: boolean; onToggleDetails: () => void; detailsOpen: boolean; onOpenSearch: () => void; onOpenNotifications: () => void; onBack: () => void; onToast: (message: string) => void }) {
-  const title = view === "chat" ? conversationName : view === "people" ? "People" : view === "control" ? "Control Center" : view === "notifications" ? "Notifications" : "Diagnostics";
-  const desc = view === "chat" ? isDm ? "Direct message · incoming activity" : "Yuki's Pilot conversation" : view === "people" ? "Member directory" : view === "control" ? "Flight Systems · owner tools" : view === "notifications" ? "Pilot activity" : "Connection status";
+  const title = view === "chat" ? conversationName : view === "people" ? "Find people" : view === "control" ? "Control Center" : view === "notifications" ? "Notifications" : "Diagnostics";
+  const desc = view === "chat" ? isDm ? "Direct message" : "Text channel" : view === "people" ? "Start a direct message with a server member" : view === "control" ? "Yuki Pilot settings" : view === "notifications" ? "Your activity" : "Connection status";
   return (
     <header className="main-header">
       <IconButton className="mobile-menu-button" label="Open navigation" onClick={onBack}><Menu size={20} /></IconButton>
       <div className="header-title-icon">{view === "chat" ? isDm ? <Avatar name={conversationName} src={conversationAvatar} size="small" /> : <Hash size={20} /> : view === "people" ? <Users size={19} /> : view === "notifications" ? <Bell size={19} /> : view === "diagnostics" ? <Activity size={19} /> : <Settings size={19} />}</div>
       <div className="header-title"><div><strong>{title}</strong>{view === "chat" && !isDm && <span className="header-title-badge">YUKI BOT</span>}</div><span>{desc}</span></div>
       <div className="header-controls">
-        <StatusPill state={snapshot.connection} mode={snapshot.mode} />
-        <span className="header-divider" />
         <button className="header-action" onClick={onOpenNotifications} title="Notifications" aria-label="Open notifications"><Bell size={18} /><span className="header-unread" /></button>
         <button className="header-action header-search-trigger" onClick={onOpenSearch} title="Search channels and people" aria-label="Search"><Search size={18} /></button>
         {view === "chat" && <button className={`header-action header-members${detailsOpen ? " header-action-active" : ""}`} onClick={onToggleDetails} title="Toggle member details" aria-label="Toggle member details"><Users size={18} /></button>}
@@ -269,30 +275,31 @@ function Header({ view, snapshot, conversationName, conversationAvatar, isDm, on
   );
 }
 
-function MemberPanel({ people, onProfile, onClose }: { people: PilotPerson[]; onProfile: (name: string) => void; onClose: () => void }) {
+function MemberPanel({ people, selectedGuild, onProfile, onClose }: { people: PilotPerson[]; selectedGuild?: PilotGuild; onProfile: (name: string) => void; onClose: () => void }) {
+  const groups = new Map<string, { position: number; members: PilotPerson[] }>();
+  people.forEach((person) => {
+    const roleData = selectedGuild ? person.rolesByGuild?.[selectedGuild.id] : undefined;
+    const role = roleData?.name || person.role?.trim() || "Members";
+    const current = groups.get(role) ?? { position: roleData?.position ?? 0, members: [] };
+    current.members.push(person);
+    groups.set(role, current);
+  });
   return (
-    <aside className="member-panel" aria-label="People and channel details">
-      <div className="panel-heading"><span>DETAILS</span><IconButton label="Close member details" onClick={onClose}><X size={17} /></IconButton></div>
-      <div className="server-card"><div className="server-card-glyph"><YukiMark size={24} /></div><div><strong>Yuki Pilot</strong><span>Bot control workspace</span></div><span className="preview-chip-small">LIVE</span></div>
-      <div className="panel-divider" />
-      <div className="panel-section-heading"><span>MEMBERS</span><span>{people.length + 1}</span></div>
-      <button className="member-row" onClick={() => onProfile("Yuki")}><span className="member-avatar-wrap"><Avatar name="Yuki" kind="yuki" size="small" /><PresenceDot presence="unknown" /></span><span><strong>Yuki</strong><small>Bot · not connected</small></span><span className="member-role-pill">BOT</span></button>
-      {people.map((person) => <button className="member-row" key={person.id} onClick={() => onProfile(person.displayName)}><span className="member-avatar-wrap"><Avatar name={person.displayName} src={person.avatarUrl} size="small" /><PresenceDot presence={person.presence} /></span><span><strong>{person.displayName}</strong><small>{person.role}</small></span></button>)}
-      <div className="panel-divider" />
-      <div className="panel-section-heading"><span>CHANNEL INFO</span></div>
-      <div className="channel-about"><Hash size={15} /><span># yuki-pilot</span></div>
-      <p className="panel-about-copy">Pilot chat and bot operations. Live channel topic is unavailable until connected.</p>
-      <button className="panel-link" onClick={() => onProfile("Yuki")}><Bot size={15} /> View Yuki profile <ChevronRight size={14} /></button>
-      <div className="panel-note"><LockKeyhole size={14} /><span>Permissions and ownership are enforced by the Pilot backend.</span></div>
+    <aside className="member-panel" aria-label="Server members">
+      <div className="panel-heading"><strong>MEMBERS — {people.length + 1}</strong><IconButton label="Close member list" onClick={onClose}><X size={17} /></IconButton></div>
+      <div className="member-groups">
+        <section className="member-group"><div className="member-group-heading">BOT — 1</div><button className="member-row" onClick={() => onProfile("Yuki")}><span className="member-avatar-wrap"><Avatar name="Yuki" kind="yuki" size="small" /><PresenceDot presence="unknown" /></span><span><strong>Yuki</strong><small>Bot</small></span><span className="member-role-pill">BOT</span></button></section>
+        {[...groups.entries()].sort((a, b) => b[1].position - a[1].position).map(([role, group]) => <section className="member-group" key={role}><div className="member-group-heading">{role.toUpperCase()} — {group.members.length}</div>{group.members.map((person) => <button className="member-row" key={person.id} onClick={() => onProfile(person.displayName)}><span className="member-avatar-wrap"><Avatar name={person.displayName} src={person.avatarUrl} size="small" /><PresenceDot presence={person.presence} /></span><span><strong>{person.displayName}</strong><small>{person.note || person.handle}</small></span></button>)}</section>)}
+      </div>
     </aside>
   );
 }
 
-function PeopleView({ people, query, setQuery, onProfile, onOpenDm, onToast }: { people: PilotPerson[]; query: string; setQuery: (value: string) => void; onProfile: (name: string) => void; onOpenDm: (person: PilotPerson) => void; onToast: (message: string) => void }) {
+function PeopleView({ people, query, setQuery, mode, onProfile, onOpenDm, onToast }: { people: PilotPerson[]; mode: PilotSnapshot["mode"]; query: string; setQuery: (value: string) => void; onProfile: (name: string) => void; onOpenDm: (person: PilotPerson) => void; onToast: (message: string) => void }) {
   const filtered = people.filter((person) => `${person.displayName} ${person.handle} ${person.role}`.toLowerCase().includes(query.toLowerCase()));
   return <section className="directory-view">
-    <div className="directory-header"><div><span className="eyebrow">YAI · PILOT WORKSPACE</span><h1>People</h1><p>Browse the member directory and start a direct message.</p></div><span className="directory-state"><span className="state-hollow-dot" />Sample directory</span></div>
-    <div className="directory-toolbar"><div className="directory-search"><Search size={17} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search people" aria-label="Search people" /><kbd>/</kbd></div><span className="directory-count">{filtered.length} sample {filtered.length === 1 ? "member" : "members"}</span></div>
+    <div className="directory-header"><div><span className="eyebrow">YAI · PILOT WORKSPACE</span><h1>Find people</h1><p>Browse members from servers shared with Yuki and start a direct message.</p></div><span className="directory-state"><span className="state-hollow-dot" />{mode === "live" ? "Live directory" : "Preview directory"}</span></div>
+    <div className="directory-toolbar"><div className="directory-search"><Search size={17} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search people" aria-label="Search people" /><kbd>/</kbd></div><span className="directory-count">{filtered.length} {filtered.length === 1 ? "member" : "members"}</span></div>
     <div className="directory-list-heading"><span>MEMBERS</span><span>STATUS</span></div>
     {filtered.length ? <div className="directory-list">{filtered.map((person) => <article className="directory-person" key={person.id}>
       <Avatar name={person.displayName} src={person.avatarUrl} size="normal" onClick={() => onProfile(person.displayName)} />
@@ -378,14 +385,11 @@ function NotificationsPopover({ snapshot, onRead, onClose, onToast }: { snapshot
   return <><button className="popover-scrim" aria-label="Close notifications" onClick={onClose} /><section className="notification-popover" aria-label="Recent notifications"><div className="popover-heading"><strong>Notifications</strong><button onClick={() => onToast("Notification delivery preferences are not exposed by the current Pilot API.")}>Settings</button></div><span className="popover-preview-note">LIVE ACTIVITY</span>{snapshot.notifications.map((item) => <button key={item.id} className={`popover-notification${item.read ? " popover-read" : ""}`} onClick={() => { if (!item.read) onRead(item.id); }}><span className="popover-notification-icon"><Bell size={15} /></span><span><strong>{item.title}</strong><small>{item.detail}</small><em>{item.createdAt}</em></span>{!item.read && <span className="popover-unread" />}</button>)}<div className="popover-bottom"><button onClick={() => { onClose(); onToast("Open the Notifications view from the sidebar."); }}>See all activity <ChevronRight size={14} /></button></div></section></>;
 }
 
-function BottomNavigation({ view, onNavigate }: { view: Page; onNavigate: (page: Page) => void }) {
-  const items: { page: Page; icon: ReactNode; label: string }[] = [
-    { page: "chat", icon: <MessageCircle size={20} />, label: "Chat" },
-    { page: "people", icon: <Users size={20} />, label: "People" },
-    { page: "notifications", icon: <Bell size={19} />, label: "Alerts" },
-    { page: "control", icon: <Settings size={19} />, label: "Control" },
-  ];
-  return <nav className="mobile-bottom-nav" aria-label="Main navigation">{items.map((item) => <button key={item.page} className={view === item.page || (item.page === "control" && view === "diagnostics") ? "bottom-nav-active" : ""} onClick={() => onNavigate(item.page)} aria-current={view === item.page ? "page" : undefined}>{item.icon}<span>{item.label}</span></button>)}</nav>;
+function BottomNavigation({ view, snapshot, onNavigate }: { view: Page; snapshot: PilotSnapshot; onNavigate: (page: Page) => void }) {
+  return <nav className="mobile-you-bar" aria-label="Pilot account navigation">
+    <button className="you-bar-identity" onClick={() => onNavigate("control")}><Avatar name="Pilot operator" size="normal" /><span><strong>Pilot operator</strong><small>{snapshot.connection === "connected" ? "Connected" : snapshot.connection === "connecting" ? "Connecting" : snapshot.connection === "reconnecting" ? "Reconnecting" : "Offline"}</small></span><ChevronDown size={16} /></button>
+    <button className={`you-bar-action${view === "notifications" ? " you-bar-active" : ""}`} onClick={() => onNavigate("notifications")} aria-label="Notifications"><Bell size={21} />{snapshot.notifications.some((item) => !item.read) && <i />}</button>
+  </nav>;
 }
 
 export default function App({ api }: { api: PilotApi }) {
@@ -393,8 +397,9 @@ export default function App({ api }: { api: PilotApi }) {
   const [view, setView] = useState<Page>("chat");
   const [controlSection, setControlSection] = useState<ControlSection>("flight");
   const [selectedDm, setSelectedDm] = useState<PilotPerson | null>(null);
+  const [selectedDmChannelId, setSelectedDmChannelId] = useState<string | null>(null);
   const [mobileNav, setMobileNav] = useState(false);
-  const [detailsOpen, setDetailsOpen] = useState(true);
+  const [detailsOpen, setDetailsOpen] = useState(() => typeof window !== "undefined" && !window.matchMedia("(max-width: 700px)").matches);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [directoryQuery, setDirectoryQuery] = useState("");
@@ -404,6 +409,7 @@ export default function App({ api }: { api: PilotApi }) {
   const [toast, setToast] = useState("");
   const [loadingState, setLoadingState] = useState<"loading" | "ready" | "error">("loading");
   const [channel, setChannel] = useState("");
+  const [selectedGuildId, setSelectedGuildId] = useState<string | null>(null);
   const toastTimer = useRef<number | undefined>(undefined);
   const people = directoryPeople ?? snapshot?.people ?? [];
   const conversationName = selectedDm?.displayName ?? snapshot?.conversationName ?? "Select a channel";
@@ -415,6 +421,16 @@ export default function App({ api }: { api: PilotApi }) {
     api.getSnapshot(controller.signal).then((result) => { setSnapshot(result); setLoadingState("ready"); }).catch(() => { if (!controller.signal.aborted) setLoadingState("error"); });
     return () => controller.abort();
   }, [api]);
+  useEffect(() => {
+    if (!snapshot || channel || selectedGuildId) return;
+    const initialChannel = snapshot.channels?.find((item) => item.id === snapshot.defaultChannelId) ?? snapshot.channels?.[0];
+    if (initialChannel) { setChannel(initialChannel.id); setSelectedGuildId(initialChannel.guildId); }
+    else if (snapshot.directMessages?.[0]) {
+      const dm = snapshot.directMessages[0];
+      setSelectedDm({ id: dm.id, displayName: dm.name, handle: dm.name, avatarUrl: dm.avatarUrl, presence: "unknown", role: dm.type === "group" ? "Group DM" : "Direct message" });
+      setSelectedDmChannelId(dm.id);
+    }
+  }, [snapshot, channel, selectedGuildId]);
   useEffect(() => {
     if (!snapshot || loadingState !== "ready") return;
     const controller = new AbortController();
@@ -440,14 +456,17 @@ export default function App({ api }: { api: PilotApi }) {
 
   const navigate = (page: Page) => { setView(page); setMobileNav(false); setNotificationsOpen(false); if (page === "control") setControlSection("flight"); };
   const changeChannel = async (next: PilotChannel) => {
-    setSelectedDm(null); setChannel(next.id); setView("chat");
+    setSelectedDm(null); setSelectedDmChannelId(null); setSelectedGuildId(next.guildId); setChannel(next.id); setView("chat");
     try { const result = await api.selectChannel(next); setSnapshot((current) => current ? { ...current, conversationId: result.conversationId, conversationName: result.conversationName, messages: result.messages, typingUsers: [] } : current); }
     catch { notify("Could not load this channel. Check Yuki's channel and history permissions."); }
   };
   const openDm = async (person: PilotPerson) => {
-    setSelectedDm(person); setView("chat"); setMobileNav(false);
-    try { const result = await api.openDirectMessage(person.id); setSnapshot((current) => current ? { ...current, conversationId: result.conversationId, messages: result.messages, typingUsers: [] } : current); }
-    catch { notify("Could not open a live DM; the existing Pilot directory is not connected."); }
+    setSelectedGuildId(null); setSelectedDm(person); setSelectedDmChannelId(null); setView("chat"); setMobileNav(false);
+    try {
+      const result = await api.openDirectMessage(person.id);
+      setSelectedDmChannelId(result.conversationId);
+      setSnapshot((current) => current ? { ...current, conversationId: result.conversationId, conversationName: person.displayName, messages: result.messages, typingUsers: [], directMessages: [{ id: result.conversationId, name: person.displayName, avatarUrl: person.avatarUrl, type: "dm" }, ...(current.directMessages ?? []).filter((dm) => dm.id !== result.conversationId)] } : current);
+    } catch { notify("Could not open a live DM; the existing Pilot directory is not connected."); }
   };
   const changeFeature = async (key: FeatureKey, value: boolean) => {
     if (!snapshot) return;
@@ -482,13 +501,26 @@ export default function App({ api }: { api: PilotApi }) {
     try { await logoutPilot(); window.location.reload(); }
     catch { notify("Pilot session could not be locked. Check the connection and try again."); }
   };
-  const goHome = () => { const first = snapshot?.channels?.find((item) => item.id === snapshot.defaultChannelId) ?? snapshot?.channels?.[0]; setSelectedDm(null); setView("chat"); setMobileNav(false); if (first) void changeChannel(first); };
+  const openExistingDm = async (dm: PilotDirectMessage) => {
+    setSelectedGuildId(null); setSelectedDmChannelId(dm.id);
+    setSelectedDm({ id: dm.id, displayName: dm.name, handle: dm.name, avatarUrl: dm.avatarUrl, presence: "unknown", role: dm.type === "group" ? "Group DM" : "Direct message" });
+    setView("chat"); setMobileNav(false);
+    try { const result = await api.openExistingDirectMessage(dm.id, dm.name); setSnapshot((current) => current ? { ...current, conversationId: result.conversationId, conversationName: result.conversationName, messages: result.messages, typingUsers: [] } : current); }
+    catch { notify("Could not load this existing DM. Check Yuki's DM history permissions."); }
+  };
+  const goHome = () => { setSelectedGuildId(null); setSelectedDm(null); setSelectedDmChannelId(null); setView("people"); setMobileNav(false); setNotificationsOpen(false); };
+  const changeGuild = (guild: PilotGuild) => {
+    setSelectedGuildId(guild.id); setSelectedDm(null); setSelectedDmChannelId(null); setView("chat"); setMobileNav(false);
+    const first = [...(snapshot?.channels ?? [])].filter((item) => item.guildId === guild.id).sort((a, b) => (a.position ?? 0) - (b.position ?? 0))[0];
+    setChannel(first?.id ?? "");
+    if (first) void changeChannel(first); else notify("This server has no accessible channels for the Pilot bot.");
+  };
 
-  return <div className="app-shell">
-    <WorkspaceRail view={view} onNavigate={navigate} onHome={goHome} onHelp={() => navigate("control")} />
+  return <div className={`app-shell${detailsOpen ? " mobile-details-open" : ""}`}>
+    <WorkspaceRail guilds={snapshot?.guilds ?? []} selectedGuildId={selectedGuildId} view={view} mobileOpen={mobileNav} onGuild={changeGuild} onNavigate={navigate} onHome={goHome} onHelp={() => navigate("control")} />
+    {mobileNav && <button className="mobile-sidebar-scrim" aria-label="Close navigation" onClick={() => setMobileNav(false)} />}
     <div className={`desktop-sidebar${mobileNav ? " mobile-sidebar-open" : ""}`}>
-      {mobileNav && <button className="mobile-sidebar-scrim" aria-label="Close navigation" onClick={() => setMobileNav(false)} />}
-      <Sidebar view={view} people={people} channels={snapshot?.channels ?? []} guilds={snapshot?.guilds ?? []} selectedChannelId={channel || snapshot?.conversationId || ""} defaultChannel={snapshot?.channels?.find((item) => item.id === snapshot.defaultChannelId) ?? snapshot?.channels?.[0]} selectedDm={selectedDm?.id ?? null} onNavigate={navigate} onChannel={(next) => void changeChannel(next)} onOpenDm={(person) => void openDm(person)} onCloseMobile={mobileNav ? () => setMobileNav(false) : undefined} onOpenSearch={() => { setSearchQuery(""); setSearchOpen(true); }} onToast={notify} onLogout={() => void lockSession()} />
+      <Sidebar view={view} directMessages={snapshot?.directMessages ?? []} channels={(snapshot?.channels ?? []).filter((item) => item.guildId === selectedGuildId)} selectedGuild={snapshot?.guilds?.find((item) => item.id === selectedGuildId)} selectedChannelId={channel} selectedDm={selectedDmChannelId ?? selectedDm?.id ?? null} onNavigate={navigate} onChannel={(next) => void changeChannel(next)} onOpenExistingDm={(dm) => void openExistingDm(dm)} onCloseMobile={mobileNav ? () => setMobileNav(false) : undefined} onOpenSearch={() => { setSearchQuery(""); setSearchOpen(true); }} onLogout={() => void lockSession()} />
     </div>
     <main className={`main-column${view === "chat" ? " main-chat" : ""}`}>
       {snapshot ? <Header view={view} snapshot={snapshot} conversationName={conversationName} conversationAvatar={selectedDm?.avatarUrl} isDm={isDm} onToggleDetails={() => setDetailsOpen((value) => !value)} detailsOpen={detailsOpen} onOpenSearch={() => { setSearchQuery(""); setSearchOpen(true); }} onOpenNotifications={() => setNotificationsOpen((value) => !value)} onBack={() => setMobileNav(true)} onToast={notify} /> : <div className="main-header skeleton-header"><div className="skeleton-line" /></div>}
@@ -496,14 +528,14 @@ export default function App({ api }: { api: PilotApi }) {
         {loadingState === "loading" && <div className="loading-state"><span className="loading-spinner" /><strong>Opening Pilot workspace</strong><span>Checking interface state…</span></div>}
         {loadingState === "error" && <div className="error-state"><Info size={24} /><strong>Pilot could not start</strong><span>Check your session and connection, then retry.</span><button className="button-secondary" onClick={() => window.location.reload()}>Reconnect</button></div>}
         {snapshot && view === "chat" && <Conversation key={selectedDm?.id ?? channel} snapshot={snapshot} conversationName={conversationName} isDm={isDm} api={api} onToast={notify} onProfile={openProfile} />}
-        {snapshot && view === "people" && <PeopleView people={people} query={directoryQuery} setQuery={setDirectoryQuery} onProfile={openProfile} onOpenDm={(person) => void openDm(person)} onToast={notify} />}
+        {snapshot && view === "people" && <PeopleView people={people} mode={snapshot.mode} query={directoryQuery} setQuery={setDirectoryQuery} onProfile={openProfile} onOpenDm={(person) => void openDm(person)} onToast={notify} />}
         {snapshot && view === "control" && <ControlCenter snapshot={snapshot} section={controlSection} setSection={setControlSection} onFeature={(key, value) => void changeFeature(key, value)} onNotifications={(value) => void changeNotifications(value)} onTakeover={() => void takeover()} onRelease={() => void release()} onDiagnostics={() => refreshDiagnostics()} onToast={notify} />}
         {snapshot && view === "notifications" && <NotificationView snapshot={snapshot} onRead={(id) => void markRead(id)} onToast={notify} />}
         {snapshot && view === "diagnostics" && <ControlCenter snapshot={snapshot} section="diagnostics" setSection={setControlSection} onFeature={(key, value) => void changeFeature(key, value)} onNotifications={(value) => void changeNotifications(value)} onTakeover={() => void takeover()} onRelease={() => void release()} onDiagnostics={() => refreshDiagnostics()} onToast={notify} />}
       </div>
     </main>
-    {snapshot && view === "chat" && detailsOpen && <MemberPanel people={people} onProfile={openProfile} onClose={() => setDetailsOpen(false)} />}
-    <BottomNavigation view={view} onNavigate={navigate} />
+    {snapshot && view === "chat" && detailsOpen && <MemberPanel people={selectedDm ? [selectedDm] : people.filter((person) => !selectedGuildId || !person.guildIds?.length || person.guildIds.includes(selectedGuildId))} selectedGuild={snapshot.guilds?.find((guild) => guild.id === selectedGuildId)} onProfile={openProfile} onClose={() => setDetailsOpen(false)} />}
+    {snapshot && <BottomNavigation view={view} snapshot={snapshot} onNavigate={navigate} />}
     {mobileNav && <div className="mobile-drawer-top"><button onClick={goHome} className="mobile-drawer-brand"><YukiMark size={21} />YAI · PILOT</button><IconButton label="Close navigation" onClick={() => setMobileNav(false)}><X size={20} /></IconButton></div>}
     {searchOpen && <SearchDialog query={searchQuery} setQuery={setSearchQuery} people={people} onClose={() => setSearchOpen(false)} onProfile={(name) => { setSearchOpen(false); openProfile(name); }} onOpenDm={(person) => { setSearchOpen(false); void openDm(person); }} onNavigate={navigate} />}
     {notificationsOpen && snapshot && <NotificationsPopover snapshot={snapshot} onRead={markRead} onClose={() => setNotificationsOpen(false)} onToast={notify} />}

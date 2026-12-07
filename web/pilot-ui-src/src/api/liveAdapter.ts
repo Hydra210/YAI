@@ -1,5 +1,5 @@
 import type {
-  DiagnosticItem, FeatureKey, PilotApi, PilotMessage, PilotPerson, PilotSnapshot,
+  DiagnosticItem, FeatureKey, PilotApi, PilotMessage, PilotPerson, PilotSnapshot, PilotDirectMessage,
   PilotUpdate, Reaction, PilotChannel, PilotGuild,
 } from "./pilotContract";
 
@@ -79,10 +79,10 @@ async function getChannelMessages(channelId: string): Promise<PilotMessage[]> {
 }
 
 async function loadDirectory(query: string, signal?: AbortSignal): Promise<PilotPerson[]> {
-  const data = await request<{ people: { id: string; name: string; username: string; avatar?: string; guilds?: string[] }[] }>(`/pilot/api/people?q=${encodeURIComponent(query)}`, { signal });
+  const data = await request<{ people: { id: string; name: string; username: string; avatar?: string; guilds?: string[]; guild_ids?: string[]; roles_by_guild?: Record<string, { name: string; position: number }> }[] }>(`/pilot/api/people?q=${encodeURIComponent(query)}`, { signal });
   return data.people.map((person) => ({
     id: person.id, displayName: person.name, handle: person.username, avatarUrl: person.avatar,
-    presence: "unknown", role: (person.guilds || []).join(", ") || "Server member",
+    presence: "unknown", role: "Member", guildIds: person.guild_ids || [], guilds: person.guilds || [], rolesByGuild: person.roles_by_guild || {},
     note: "Discord member shared with Yuki",
   }));
 }
@@ -119,7 +119,8 @@ export function createLiveAdapter(): PilotApi {
       const channels = channelResults.flat();
       const defaultChannel = channels[0];
       const dms = await request<{ dms: { id: string; name: string; avatar?: string; type: string }[] }>("/pilot/api/dms", { signal }).catch(() => ({ dms: [] }));
-      const conversationId = defaultChannel?.id || dms.dms[0]?.id || "";
+      const directMessages: PilotDirectMessage[] = dms.dms.map((dm) => ({ id: dm.id, name: dm.name, avatarUrl: dm.avatar, type: dm.type === "group" ? "group" : "dm" }));
+      const conversationId = defaultChannel?.id || directMessages[0]?.id || "";
       let messages: PilotMessage[] = [];
       let historyError = false;
       if (conversationId) {
@@ -140,8 +141,8 @@ export function createLiveAdapter(): PilotApi {
       const leaseState = status.owned ? "held-by-you" : status.active ? "held-by-another" : "available";
       return {
         mode: "live", connection: status.bot_ready ? "connected" : "unavailable", conversationId,
-        conversationName: defaultChannel?.name || dms.dms[0]?.name || "No conversation",
-        defaultChannelId: defaultChannel?.id || "", messages, typingUsers: [], people: [], guilds, channels,
+        conversationName: defaultChannel?.name || directMessages[0]?.name || "No conversation",
+        defaultChannelId: defaultChannel?.id || "", messages, typingUsers: [], people: [], guilds, channels, directMessages,
         features: { thinkingGif: Boolean(indicatorData.indicators.thinking), searchingGif: Boolean(indicatorData.indicators.searching_web) },
         notificationsEnabled: true, notifications, lease: { state: leaseState, owner: status.active && !status.owned ? "Another operator" : null, expiresAt: null }, diagnostics,
       } as PilotSnapshot;
@@ -211,6 +212,10 @@ export function createLiveAdapter(): PilotApi {
       const result = await request<{ id: string }>("/pilot/api/dms/open", { method: "POST", body: JSON.stringify({ user_id: personId }) });
       const messages = await getChannelMessages(result.id);
       return { conversationId: result.id, messages };
+    },
+    async openExistingDirectMessage(channelId, name) {
+      const messages = await getChannelMessages(channelId);
+      return { conversationId: channelId, conversationName: name, messages };
     },
     async sendMessage(conversationId, content, attachment) {
       if (attachment) throw new Error("File uploads are not supported by the current Pilot API.");

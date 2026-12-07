@@ -36,6 +36,9 @@ export interface PilotPerson {
   avatarUrl?: string;
   presence: "online" | "idle" | "offline" | "unknown";
   role: string;
+  guildIds?: string[];
+  guilds?: string[];
+  rolesByGuild?: Record<string, { name: string; position: number }>;
   note?: string;
 }
 
@@ -55,6 +58,7 @@ export interface DiagnosticItem {
 }
 
 export interface PilotGuild { id: string; name: string; icon?: string; }
+export interface PilotDirectMessage { id: string; name: string; avatarUrl?: string; type: "dm" | "group"; }
 export interface PilotChannel { id: string; name: string; type: string; guildId: string; categoryName?: string; position?: number; }
 
 export interface PilotSnapshot {
@@ -65,6 +69,7 @@ export interface PilotSnapshot {
   defaultChannelId?: string;
   guilds?: PilotGuild[];
   channels?: PilotChannel[];
+  directMessages?: PilotDirectMessage[];
   messages: PilotMessage[];
   typingUsers: string[];
   people: PilotPerson[];
@@ -97,6 +102,7 @@ export interface PilotApi {
   subscribeToUpdates(conversationId: string, onUpdate: (update: PilotUpdate) => void, signal?: AbortSignal): () => void;
   listPeople(query: string, signal?: AbortSignal): Promise<PilotPerson[]>;
   openDirectMessage(personId: string): Promise<{ conversationId: string; messages: PilotMessage[] }>;
+  openExistingDirectMessage(channelId: string, name: string): Promise<{ conversationId: string; conversationName: string; messages: PilotMessage[] }>;
   selectChannel(channel: PilotChannel): Promise<{ conversationId: string; conversationName: string; messages: PilotMessage[] }>;
   sendMessage(conversationId: string, content: string, attachment?: Attachment): Promise<PilotMessage>;
   editYukiMessage(messageId: string, content: string): Promise<PilotMessage>;

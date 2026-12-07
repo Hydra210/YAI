@@ -376,10 +376,19 @@ def setup_pilot(app: web.Application, context) -> None:
                         continue
                     row = found.setdefault(str(member.id), {
                         "id": str(member.id), "name": name, "username": username,
-                        "avatar": str(member.display_avatar.url), "guilds": []
+                        "avatar": str(member.display_avatar.url), "guilds": [],
+                        "guild_ids": [], "roles_by_guild": {},
                     })
                     if guild.name not in row["guilds"] and len(row["guilds"]) < 8:
                         row["guilds"].append(guild.name)
+                    guild_id = str(guild.id)
+                    if guild_id not in row["guild_ids"]:
+                        row["guild_ids"].append(guild_id)
+                    top_role = member.top_role
+                    row["roles_by_guild"][guild_id] = {
+                        "name": top_role.name if top_role and top_role.name != "@everyone" else "Members",
+                        "position": int(top_role.position) if top_role else 0,
+                    }
         except discord.Forbidden:
             return web.json_response({
                 "error": "Discord refused the member list. Enable Server Members Intent in the Developer Portal, then restart Yuki."
