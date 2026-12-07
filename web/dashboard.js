@@ -781,21 +781,48 @@
       group.setAttribute('role', 'group');
       group.setAttribute('aria-labelledby', label.id);
       if (field.description) group.setAttribute('aria-describedby', `${id}-description`);
-      const options = Array.isArray(field.options) ? field.options.map((option) => ({ value: String(option.value), label: option.label == null ? String(option.value) : String(option.label) })) : [];
+      const options = Array.isArray(field.options) ? field.options.map((option) => ({
+        value: String(option.value),
+        label: option.label == null ? String(option.value) : String(option.label),
+        isCategory: option.is_category === true,
+        categoryId: option.category_id == null ? '' : String(option.category_id),
+      })) : [];
       const selected = Array.isArray(value) ? value.map(String) : [];
-      selected.forEach((item) => { if (!options.some((option) => option.value === item)) options.push({ value: item, label: `${item} (current selection)` }); });
+      selected.forEach((item) => { if (!options.some((option) => option.value === item)) options.push({ value: item, label: `${item} (current selection)`, isCategory: false, categoryId: '' }); });
       if (!options.length) group.append(el('div', 'empty-options', 'No options are available.'));
+      let categorySelection = new Set(options.filter((option) => option.isCategory && selected.includes(option.value)).map((option) => option.value));
+      const checkboxes = [];
+      const refreshCategoryCoverage = (activeSelection) => {
+        categorySelection = new Set(options.filter((entry) => entry.isCategory && activeSelection.includes(entry.value)).map((entry) => entry.value));
+        checkboxes.forEach(({ input, option, optionLabel }) => {
+          const covered = field.key === 'yuki_talk_channels' && !!option.categoryId && categorySelection.has(option.categoryId);
+          input.disabled = disabled || covered;
+          input.checked = activeSelection.includes(option.value);
+          optionLabel.classList.toggle('multi-option-covered', covered);
+        });
+      };
       options.forEach((option) => {
         const optionLabel = el('label', 'multi-option');
         const input = document.createElement('input');
         input.type = 'checkbox';
         input.value = option.value;
         input.checked = selected.includes(option.value);
-        input.disabled = disabled;
+        const coveredByCategory = field.key === 'yuki_talk_channels' && !!option.categoryId && categorySelection.has(option.categoryId);
+        input.disabled = disabled || coveredByCategory;
+        if (coveredByCategory) optionLabel.classList.add('multi-option-covered');
+        checkboxes.push({ input, option, optionLabel });
         input.addEventListener('change', () => {
           const previous = Array.isArray(state.drafts.get(field.key)) ? state.drafts.get(field.key).slice() : [];
-          const next = input.checked ? (previous.includes(option.value) ? previous : [...previous, option.value]) : previous.filter((item) => item !== option.value);
+          let next = input.checked ? (previous.includes(option.value) ? previous : [...previous, option.value]) : previous.filter((item) => item !== option.value);
+          if (field.key === 'yuki_talk_channels') {
+            const selectedCategories = new Set(options.filter((entry) => entry.isCategory && next.includes(entry.value)).map((entry) => entry.value));
+            next = next.filter((item) => {
+              const entry = options.find((candidate) => candidate.value === item);
+              return !entry || entry.isCategory || !entry.categoryId || !selectedCategories.has(entry.categoryId);
+            });
+          }
           update(next);
+          refreshCategoryCoverage(next);
         });
         optionLabel.append(input, el('span', '', option.label));
         group.append(optionLabel);
@@ -953,3 +980,5 @@
   });
   start();
 })();
+
+[executed on device: nobara-pc (18f85b29-ac16-4b22-8fc7-2412b6abbcc6)]

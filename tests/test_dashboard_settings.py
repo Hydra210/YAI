@@ -315,6 +315,8 @@ class DashboardTests(unittest.IsolatedAsyncioTestCase):
         for ident, name, kind in kinds:
             channel = Channel(ident, name)
             channel.type = SimpleNamespace(name=kind)
+            if ident == 405:
+                channel.category_id = 402
             self.g.channels.append(channel)
         options = (await self.fields())["yuki_talk_channels"]["options"]
         labels = {option["value"]: option["label"] for option in options}
@@ -323,10 +325,19 @@ class DashboardTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(labels["406"], "stage-room (stage channel)")
         self.assertEqual(labels["407"], "forum-room (forum channel)")
         self.assertEqual(labels["408"], "media-room (media channel)")
+        options_by_id = {option["value"]: option for option in options}
+        self.assertTrue(options_by_id["402"]["is_category"])
+        self.assertEqual(options_by_id["405"]["category_id"], "402")
         self.mem.data[self.gid]["yuki_talk_channels"] = [403]
         field_json = json.dumps((await self.fields())["yuki_talk_channels"])
         self.assertIn("Unavailable channel (403)", field_json)
         self.assertNotIn("private-staff", field_json)
+
+    async def test_yuki_quiet_channels_can_exceed_fifty_selections(self):
+        self.g.channels.extend(Channel(500 + i, f"room-{i}") for i in range(60))
+        selected = [str(500 + i) for i in range(55)]
+        await self.update(self.ctx, self.g, self.manager, {"yuki_talk_channels": selected})
+        self.assertEqual(self.mem.fast_get(self.gid, "yuki_talk_channels"), [int(value) for value in selected])
 
     async def test_rule_annotations_correct_quoted_text_and_enforcement_category(self):
         self.mem.data[self.gid]["skipped_rules"] = []
@@ -533,7 +544,6 @@ class DashboardTests(unittest.IsolatedAsyncioTestCase):
         self.g.channels.extend(channels)
         self.g.roles.extend(roles)
         cases = [
-            {"yuki_talk_channels": [str(c.id) for c in channels]},
             {"exempt_channels": [str(c.id) for c in channels]},
             {"slang_off_channels": [str(c.id) for c in channels]},
             {"access_roles": [str(r.id) for r in roles]},
@@ -559,3 +569,5 @@ class DashboardTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+[executed on device: nobara-pc (18f85b29-ac16-4b22-8fc7-2412b6abbcc6)]
