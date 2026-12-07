@@ -980,5 +980,3 @@
   });
   start();
 })();
-
-[executed on device: nobara-pc (18f85b29-ac16-4b22-8fc7-2412b6abbcc6)]
