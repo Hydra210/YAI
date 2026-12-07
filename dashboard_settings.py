@@ -184,7 +184,11 @@ def _conversation_channel_options(guild, member, selected=()):
                 label = f"{channel.name} ({type_label})"
             else:
                 label = f"#{channel.name}"
-        out.append(_option(value, label))
+        option = _option(value, label)
+        option["is_category"] = category
+        parent_id = getattr(channel, "category_id", None)
+        option["category_id"] = str(parent_id) if parent_id else ""
+        out.append(option)
         seen.add(value)
     for value in selected:
         value = str(value)
@@ -639,7 +643,12 @@ async def update_settings(context, guild, member, changes, expected=None, reauth
                     # None has the same automatic-selection behavior as deletion.
                     writes[key] = None
             elif key in ("yuki_talk_channels", "exempt_channels", "slang_off_channels", "access_roles"):
-                limit = moderation.MAX_ACCESS if key == "access_roles" else (slang.MAX_OFF_CHANNELS if key == "slang_off_channels" else moderation.MAX_EXEMPT_CHANNELS)
+                if key == "yuki_talk_channels":
+                    # Every visible channel/category can be selected. Do not
+                    # borrow the unrelated moderation exemption cap here.
+                    limit = len(spec["options"])
+                else:
+                    limit = moderation.MAX_ACCESS if key == "access_roles" else (slang.MAX_OFF_CHANNELS if key == "slang_off_channels" else moderation.MAX_EXEMPT_CHANNELS)
                 selected = _choices(value, key, spec["options"], limit)
                 ids = [int(_id_string(v, key)) for v in selected]
                 if key == "access_roles":
