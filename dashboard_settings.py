@@ -785,5 +785,3 @@ async def refresh(context, guild, member, reauthorize=None):
         if isinstance(rules, str) and "the ai gave me junk" in rules:
             return "Roles refreshed, but the rules could not be parsed. Please try again."
         return "Roles refreshed, but the rules refresh did not report success. Please try again."
-
-[executed on device: nobara-pc (18f85b29-ac16-4b22-8fc7-2412b6abbcc6)]
