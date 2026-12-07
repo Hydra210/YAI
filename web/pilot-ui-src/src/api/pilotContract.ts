@@ -19,6 +19,7 @@ export interface PilotMessage {
   id: string;
   authorId: string;
   authorName: string;
+  avatarUrl?: string;
   authorKind: "yuki" | "operator" | "system";
   createdAt: string;
   content: string;
@@ -32,6 +33,7 @@ export interface PilotPerson {
   id: string;
   displayName: string;
   handle: string;
+  avatarUrl?: string;
   presence: "online" | "idle" | "offline" | "unknown";
   role: string;
   note?: string;
@@ -53,7 +55,7 @@ export interface DiagnosticItem {
 }
 
 export interface PilotGuild { id: string; name: string; icon?: string; }
-export interface PilotChannel { id: string; name: string; type: string; guildId: string; }
+export interface PilotChannel { id: string; name: string; type: string; guildId: string; categoryName?: string; position?: number; }
 
 export interface PilotSnapshot {
   mode: "live" | "preview";
