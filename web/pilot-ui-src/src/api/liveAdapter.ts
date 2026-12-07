@@ -57,13 +57,14 @@ interface RawMessage {
   reactions?: { emoji: string; count: number }[];
 }
 interface RawChannel { id: string; name: string; type: string; category_id?: string | null; position?: number }
+interface RawCategory { id: string; name: string; position: number }
 interface RawGuild { id: string; name: string; icon?: string | null; channels: number }
 
 function mapMessage(raw: RawMessage, channelId: string): PilotMessage {
   messageChannels.set(raw.id, channelId);
   const attachment = raw.attachments?.[0];
   return {
-    id: raw.id, authorId: raw.author.id, authorName: raw.author.name,
+    id: raw.id, authorId: raw.author.id, authorName: raw.author.name, avatarUrl: raw.author.avatar,
     authorKind: raw.author.is_yuki ? "yuki" : raw.author.bot ? "system" : "operator",
     createdAt: new Date(raw.created_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }),
     content: raw.content || (attachment ? attachment.name : ""), edited: Boolean(raw.edited_at),
@@ -80,7 +81,7 @@ async function getChannelMessages(channelId: string): Promise<PilotMessage[]> {
 async function loadDirectory(query: string, signal?: AbortSignal): Promise<PilotPerson[]> {
   const data = await request<{ people: { id: string; name: string; username: string; avatar?: string; guilds?: string[] }[] }>(`/pilot/api/people?q=${encodeURIComponent(query)}`, { signal });
   return data.people.map((person) => ({
-    id: person.id, displayName: person.name, handle: person.username,
+    id: person.id, displayName: person.name, handle: person.username, avatarUrl: person.avatar,
     presence: "unknown", role: (person.guilds || []).join(", ") || "Server member",
     note: "Discord member shared with Yuki",
   }));
@@ -110,8 +111,9 @@ export function createLiveAdapter(): PilotApi {
       const guilds: PilotGuild[] = guildData.guilds.map((g) => ({ id: g.id, name: g.name, icon: g.icon || undefined }));
       const channelResults = await Promise.all(guilds.map(async (guild) => {
         try {
-          const result = await request<{ channels: RawChannel[] }>(`/pilot/api/guilds/${encodeURIComponent(guild.id)}/channels`, { signal });
-          return result.channels.map((c) => ({ id: c.id, name: c.name, type: c.type, guildId: guild.id } as PilotChannel));
+          const result = await request<{ channels: RawChannel[]; categories?: RawCategory[] }>(`/pilot/api/guilds/${encodeURIComponent(guild.id)}/channels`, { signal });
+          const categoryNames = new Map((result.categories || []).map((category) => [category.id, category.name]));
+          return result.channels.map((c) => ({ id: c.id, name: c.name, type: c.type, guildId: guild.id, categoryName: c.category_id ? categoryNames.get(c.category_id) : undefined, position: c.position } as PilotChannel));
         } catch { return []; }
       }));
       const channels = channelResults.flat();

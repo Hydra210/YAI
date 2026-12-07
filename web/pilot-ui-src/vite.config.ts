@@ -3,6 +3,7 @@ import react from "@vitejs/plugin-react";
 
 export default defineConfig({
   base: "/pilot/",
+  build: { outDir: "../pilot-ui", emptyOutDir: true },
   plugins: [react()],
   server: {
     host: "0.0.0.0",

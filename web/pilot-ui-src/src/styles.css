@@ -103,6 +103,8 @@ button:disabled { cursor: not-allowed; opacity: .43; }
 .avatar-yuki { background: linear-gradient(145deg,#8c84f6,#6359df); color: white; }
 .avatar-operator { background: linear-gradient(145deg,#3c98a1,#347981); color: #edffff; }
 .avatar-person { background: linear-gradient(145deg,#d68a74,#a45f68); color: #fff4f1; }
+.avatar img { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
+.avatar-has-image { background: #232428; }
 .avatar-clickable { cursor: pointer; }
 .avatar-clickable:hover { box-shadow: 0 0 0 2px var(--violet); }
 .presence-dot { position: absolute; width: 10px; height: 10px; bottom: -1px; right: -1px; border-radius: 50%; border: 2px solid var(--sidebar); background: #777b83; }
@@ -392,5 +394,5 @@ button:disabled { cursor: not-allowed; opacity: .43; }
 .pilot-auth-card small{font-size:10px;color:#777;text-align:center;margin-top:5px}
 .pilot-auth-error{padding:10px 12px;border:1px solid #733f3f;border-radius:8px;background:#351b1b;color:#ffb8b8;font-size:12px}
 .sidebar-empty{padding:8px 10px;color:#777;font-size:12px}
-.guild-channel-group{margin:4px 0 10px}.guild-channel-heading{padding:9px 10px 5px;color:#85868b;font-size:10px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.guild-channel-group{margin:4px 0 10px}.guild-channel-heading{display:flex;align-items:center;gap:8px;padding:9px 10px 5px;color:#85868b;font-size:10px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;overflow:hidden;white-space:nowrap}.guild-icon-wrap{position:relative;display:block;width:20px;height:20px;flex:0 0 20px}.guild-channel-heading img,.guild-icon-fallback{position:absolute;inset:0;width:20px;height:20px;border-radius:7px;object-fit:cover}.guild-icon-fallback{display:grid;place-items:center;background:#404249;color:#ddd;font-size:8px;letter-spacing:0}.guild-channel-heading>span:last-child{overflow:hidden;text-overflow:ellipsis}.guild-category-group{margin-top:5px}.guild-category-heading{padding:6px 10px 3px;color:#858992;font-size:9px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mark-read-unavailable{cursor:default;opacity:.55}
