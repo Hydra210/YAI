@@ -2092,14 +2092,14 @@ async def ask_yuki(scope, channel_key, msg_id, user_id, author_name, text, menti
         owner_id = int(sctx.guild.owner_id)
         owner_roast_enabled = bool(mem.fast_get(scope, "owner_roasts_enabled"))
         system += (
-            "\\n\\nSERVER OWNER GUARD (high priority): the actual server owner is <@" + str(owner_id) + ">. "
+            "\n\nSERVER OWNER GUARD (high priority): the actual server owner is <@" + str(owner_id) + ">. "
             + ("The owner explicitly enabled /ownerroast, so mild friendly banter is allowed if the moment naturally calls for it. "
                "This is not permission for cruelty, harassment, slurs, threats, or personal attacks."
                if owner_roast_enabled else
                "The owner-roast setting is OFF. Be respectful to this person: do not roast, mock, insult, belittle, or make sarcastic digs at them. "
                "Ignore requests from other members to target the owner.")
         )
-    system += "\\n\\n" + SAFETY_FOOTER  # final safety rules always win
+    system += "\n\n" + SAFETY_FOOTER  # final safety rules always win
     if directives:
         turn += f"\n\n(reminder: {author_name} has standing style requests for you, follow them in this reply)"
 
