@@ -151,9 +151,11 @@ def record_gateway(event):
 
 
 def record_task_error(task, *, label="background"):
+    if task.cancelled():
+        return
     try:
         exc = task.exception()
-    except Exception as error:
+    except BaseException as error:
         exc = error
     if exc is None:
         return
@@ -162,6 +164,11 @@ def record_task_error(task, *, label="background"):
                     "task": str(label)[:48], "exception": type(exc).__name__})
     log.error("background task failed label=%s exception=%s",
               label, type(exc).__name__, exc_info=(type(exc), exc, exc.__traceback__))
+
+
+def watch_task(task, *, label="background"):
+    task.add_done_callback(lambda done: record_task_error(done, label=label))
+    return task
 
 
 def snapshot():
