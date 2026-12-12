@@ -12,12 +12,19 @@ so if a feature isn't listed he'll say he doesn't know about it rather than gues
 
 from __future__ import annotations
 
-VERSION = "1.25.1"
+VERSION = "1.25.2"
 VERSION_DATE = "2026-12-12"
-VERSION_NOTE = "Discord API backoff and 15-minute dashboard discovery caching"
+VERSION_NOTE = "centralized diagnostics for Discord REST, OAuth, gateway and background tasks"
 
 # newest first. "date" may be empty if you don't know it.
 CHANGELOG = [
+    {"version": "1.25.2", "date": "2026-12-12", "title": "centralized runtime diagnostics",
+     "changes": [
+         "centralized diagnostics now capture Discord REST failures, status codes, route buckets, rate-limit scope and retry headers, Cloudflare Ray IDs, response type and request latency.",
+         "a rolling ten-minute counter tracks likely invalid-request responses, excluding shared-scope 429s; the report explains that counts cover this Render process, not every service sharing its egress IP.",
+         "gateway reconnects, background task failures, dashboard OAuth API failures and upstream transport errors are tracked in one private diagnostics report at /diagnostics.json, protected by the existing keys-page access token.",
+         "diagnostics never collect message contents, prompts, bot tokens, OAuth credentials or authorization headers."
+     ]},
     {"version": "1.25.1", "date": "2026-12-12", "title": "Discord API request throttling",
      "changes": [
          "dashboard server discovery and bot-wide statistics are cached for 15 minutes, reducing repeated per-server REST requests on dashboard reloads.",
