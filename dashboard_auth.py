@@ -439,7 +439,6 @@ class _Dashboard:
                              asyncio.create_task(guild.fetch_roles())]
                     try:
                         fresh_guild, member, roles = await asyncio.gather(*tasks)
-                        # types cannot break authorization model conversion.
                         raw_fetch = getattr(getattr(client, "http", None), "get_all_guild_channels", None)
                         if callable(raw_fetch):
                             raw_channels = await raw_fetch(int(gid))
