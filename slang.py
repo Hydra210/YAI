@@ -125,7 +125,6 @@ class Slang:
         self._daily: dict[int, tuple] = {}  # guild id -> (day number, questions asked)
         self._tasks: set = set()
 
-    # ------------------------------------------------------------ saved state (RAM cache, saved in Postgres)
 
     def settings(self, gid: int) -> dict:
         saved = self.mem.fast_get(gid, "slang_settings") or {}
@@ -172,7 +171,6 @@ class Slang:
             "Don't force the slang into your own replies.\n" + "\n".join(lines)
         )
 
-    # ------------------------------------------------------------ small helpers
 
     def _spawn(self, coro) -> None:
         task = asyncio.create_task(coro)
@@ -206,7 +204,6 @@ class Slang:
         day = int(time.time() // 86400)
         self._daily[gid] = (day, self._asked_today(gid) + 1)
 
-    # ------------------------------------------------------------ step 1: should he look at this message? (plain code, no tokens)
 
     def maybe_ask(self, message: discord.Message) -> bool:
         """Called for messages that weren't aimed at him. Returns True when he started looking at this one."""
@@ -235,7 +232,6 @@ class Slang:
         self._spawn(self._detect_and_ask(message, text))
         return True
 
-    # ------------------------------------------------------------ step 2: pick a term and ask
 
     async def _detect_and_ask(self, message: discord.Message, text: str) -> None:
         try:
@@ -318,7 +314,6 @@ class Slang:
         await self.run(self.mem.add_message, sent.id, gid, channel.id, self.client.user.id, "yuki", question, True)
         log.info("slang: asked about %r in #%s", term, getattr(channel, "name", channel.id))
 
-    # ------------------------------------------------------------ step 3: learn from the answer
 
     async def check_answer(self, message: discord.Message) -> bool:
         """True when this message was the answer to one of his questions (so nothing else should answer it)."""
@@ -388,7 +383,6 @@ class Slang:
         meaning = _clean_line(meaning, 140).strip(" \"'`")
         return meaning if len(meaning) >= 2 else None
 
-    # ------------------------------------------------------------ /slang commands
 
     def command_group(self) -> app_commands.Group:
         sl = self
