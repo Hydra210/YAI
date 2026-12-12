@@ -38,6 +38,7 @@ import groq_orchestrator
 import safety
 import skills
 import tool_runtime
+import diagnostics
 from voice import build_chat_messages
 import pilot_control
 import slang
@@ -208,6 +209,15 @@ async def start_web_server():
             },
         })
 
+    async def diagnostics_json(request):
+        # The diagnostics report can contain route metadata, so never expose it
+        # through the public health endpoint.
+        if not KEYS_PAGE_TOKEN:
+            return web.json_response({"error": "diagnostics access is not configured"}, status=403)
+        if not keys_allowed(request):
+            return web.json_response({"error": "unauthorized"}, status=401)
+        return web.json_response(diagnostics.snapshot())
+
     def request_token(request) -> str:
         return request.headers.get("X-Keys-Token") or request.query.get("token") or ""
 
@@ -247,6 +257,7 @@ async def start_web_server():
     app.router.add_get("/", health)
     app.router.add_get("/health", health)
     app.router.add_get("/status", status)
+    app.router.add_get("/diagnostics.json", diagnostics_json)
     app.router.add_get("/keys", keys_page)
     app.router.add_get("/keys.json", keys_json)
     app.router.add_post("/keys/add", keys_edit)
@@ -785,6 +796,30 @@ class YukiClient(discord.Client):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         self.tree = PilotAwareCommandTree(self)
+        # Trace the centralized discord.py REST client so errors from commands,
+        # reactions, moderation, dashboard-adjacent calls and message sends are
+        # observed in one place without patching every feature separately.
+        original_request = self.http.request
+
+        async def traced_request(route, *args, **request_kwargs):
+            started = time.monotonic()
+            try:
+                result = await original_request(route, *args, **request_kwargs)
+            except discord.HTTPException as exc:
+                diagnostics.record_discord_error(route, exc, (time.monotonic() - started) * 1000)
+                raise
+            except Exception as exc:
+                diagnostics.record_external(
+                    "discord-transport", 0, getattr(route, "path", "unknown"),
+                    body_kind=type(exc).__name__,
+                    elapsed_ms=(time.monotonic() - started) * 1000,
+                )
+                raise
+            else:
+                diagnostics.record_discord_success(route, (time.monotonic() - started) * 1000)
+                return result
+
+        self.http.request = traced_request
 
     async def setup_hook(self):
         await start_web_server()
@@ -2871,7 +2906,18 @@ def maybe_react(message: discord.Message) -> None:
 def spawn(coro) -> None:
     task = asyncio.create_task(coro)
     inflight.add(task)
-    task.add_done_callback(inflight.discard)
+
+    def finished(done):
+        inflight.discard(done)
+        if not done.cancelled():
+            try:
+                diagnostics.record_task_error(
+                    done, label=getattr(done.get_coro(), "__qualname__", "background")
+                )
+            except Exception:
+                log.exception("diagnostics task callback failed")
+
+    task.add_done_callback(finished)
 
 
 @client.tree.command(name="yuki", description="ask yuki ai something")
@@ -3171,6 +3217,7 @@ async def about_command(interaction: discord.Interaction, topic: app_commands.Ch
 @client.event
 async def on_ready():
     presence["state"] = None  # re-send the activity after every (re)connect
+    diagnostics.record_gateway("ready")
     log.info("reactions: chance %.2f, cooldown %ss, %s", REACT_CHANCE, REACT_COOLDOWN, "model picks the emoji" if REACT_USE_AI else "keyword rules")
     log.info("logged in as %s (yuki is awake. barely.) using model %s, version %s", client.user, MODEL, about.VERSION)
 
@@ -3178,11 +3225,13 @@ async def on_ready():
 @client.event
 async def on_resumed():
     presence["state"] = None
+    diagnostics.record_gateway("resumes")
     log.info("gateway session resumed")
 
 
 @client.event
 async def on_disconnect():
+    diagnostics.record_gateway("disconnects")
     log.warning("gateway disconnected (discord.py will reconnect on its own)")
 
 
