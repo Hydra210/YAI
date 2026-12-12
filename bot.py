@@ -211,11 +211,26 @@ async def start_web_server():
 
     async def diagnostics_json(request):
         # The diagnostics report can contain route metadata, so never expose it
-        # through the public health endpoint.
+        # through the public health endpoint. Browser Basic Auth avoids putting
+        # the shared access token in a URL or browser history.
         if not KEYS_PAGE_TOKEN:
             return web.json_response({"error": "diagnostics access is not configured"}, status=403)
-        if not keys_allowed(request):
-            return web.json_response({"error": "unauthorized"}, status=401)
+        supplied = request.headers.get("X-Keys-Token", "")
+        auth_header = request.headers.get("Authorization", "")
+        if auth_header.startswith("Basic "):
+            try:
+                decoded = base64.b64decode(auth_header[6:], validate=True).decode("utf-8")
+                username, password = decoded.split(":", 1)
+                if username == "yuki":
+                    supplied = password
+            except (ValueError, UnicodeDecodeError):
+                supplied = ""
+        if not supplied or not hmac.compare_digest(supplied, KEYS_PAGE_TOKEN):
+            return web.json_response(
+                {"error": "unauthorized"},
+                status=401,
+                headers={"WWW-Authenticate": 'Basic realm="Yuki diagnostics"'},
+            )
         report = diagnostics.snapshot()
         key_states = {}
         for state in _KEY_STATE.values():
