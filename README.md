@@ -29,7 +29,7 @@ A personality-driven Discord bot built for conversation, context, community tool
 
 <div align="center">
 
-## ✦ More than a chatbot.
+## More than a chatbot.
 
 Yuki is designed to feel like part of the community. He can hold conversations, remember useful context, understand media, explore the web, and interact with the server around him.
 
@@ -37,44 +37,44 @@ Yuki is designed to feel like part of the community. He can hold conversations, 
 
 </div>
 
-## ✨ What Yuki can do
+## What Yuki can do
 
 <table>
 <tr>
 <td width="50%" valign="top">
 
-### 💬 Natural conversations
+### Natural conversations
 Chat with Yuki through mentions, slash commands, or DMs. He can adapt his tone, use context, and keep a conversation flowing.
 
-### 🧠 Long-term memory
+### Long-term memory
 Recall useful details from previous conversations, maintain user preferences, and understand server-specific context.
 
-### 🎭 Personalization
+### Personalization
 User personas and server slang help Yuki communicate in a way that fits the people and communities he interacts with.
 
-### 👀 Discord awareness
+### Discord awareness
 Understand accessible channels, server rules, roles, pinned messages, and relevant server information.
 
 </td>
 <td width="50%" valign="top">
 
-### 🖼️ Media intelligence
+### Media intelligence
 Inspect image attachments, resize and convert images, and create image or GIF memes.
 
-### 🌐 Web search
+### Web search
 Search the web and retrieve readable pages using configurable search providers and fallbacks.
 
-### 🛡️ Server moderation
+### Server moderation
 Apply configurable rule checks, detect common rule violations, and help notify the right staff.
 
-### ⚙️ Built-in tools
+### Built-in tools
 Use application-managed skills for Discord information, memory, utilities, media, and more.
 
 </td>
 </tr>
 </table>
 
-## 💬 Talk to Yuki
+## Talk to Yuki
 
 | Where | How |
 |:--|:--|
@@ -85,7 +85,7 @@ Use application-managed skills for Discord information, memory, utilities, media
 
 DM availability depends on Discord's app installation and shared-server access.
 
-## 🧠 Memory & context
+## Memory & context
 
 Yuki's memory is designed around the communities and people he interacts with.
 
@@ -107,7 +107,7 @@ Yuki's tools only read server channels the person asking can access. Deleted mes
 
 <sub>Persistent memory is powered by Cloudflare D1 through the Yuki Memory Worker.</sub>
 
-## 🛡️ Server moderation
+## Server moderation
 
 Yuki can learn a server's rules and apply configurable checks to messages. Most detection is handled by local application logic rather than requiring an AI request for every message.
 
@@ -124,7 +124,7 @@ Staff can manage moderation settings, channel exemptions, rule annotations, word
 
 <sub>Moderation checks are heuristic. They can make mistakes and should support, not replace, human staff judgment.</sub>
 
-## 🖥️ Yuki Pilot
+## Yuki Pilot
 
 <div align="center">
 
@@ -144,7 +144,7 @@ Pilot brings together:
 
 It is a custom control interface, not an official Discord client.
 
-## 📊 Runtime & reliability
+## Runtime & reliability
 
 Yuki includes operational safeguards to make failures visible instead of silently pretending everything is fine.
 
@@ -157,7 +157,7 @@ Yuki includes operational safeguards to make failures visible instead of silentl
 | **Maintenance state** | If reply handling critically fails, Yuki can show that he is down, switch to Do Not Disturb, and report that maintenance is underway. |
 | **Recovery checks** | Probe for recovery before restoring normal presence. |
 
-## 🧩 Under the hood
+## Under the hood
 
 Yuki combines an AI conversation layer with application-owned Python systems. The model can request an operation, but the application validates and executes the tool before returning a bounded result.
 
@@ -187,7 +187,7 @@ Yuki combines an AI conversation layer with application-owned Python systems. Th
 
 <div align="center">
 
-## ✦ Yuki AI
+## Yuki AI
 
 **A little personality. A lot of capability.**
 
