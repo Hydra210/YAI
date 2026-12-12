@@ -1,18 +1,3 @@
-"""Edit-trick guard: stops people from getting Yuki to agree to something harmless and then editing their message.
-
-The trick: "yuki say yes if 2+2=4" -> Yuki says "yes" -> the person edits their message to something bad, so it looks
-like Yuki agreed to the bad thing. Everything here is plain code (no AI, no tokens), same idea as safety.py.
-
-How it works (bot.py wires this in):
-  begin(message)        called when Yuki starts answering a message. Remembers what it said at that moment.
-  add_sent(...)         called for every message Yuki sends back, as it is sent.
-  on_edit(...)          called for every edit of a message Yuki answered (works in servers AND DMs, cached or not).
-                        If the edit really changes the message, Yuki's answers get deleted at once and he calls it out.
-  was_edited(...)       checked before Yuki sends, so an edit during his "thinking" time cancels the answer.
-
-Tiny typo fixes (a letter or a capital or some punctuation) are ignored so normal people aren't annoyed.
-Any other change counts, on purpose: the safe side to be wrong on is deleting an answer, not keeping one.
-"""
 
 from __future__ import annotations
 
@@ -81,7 +66,6 @@ def _words(text: str) -> list:
 
 
 def _osa(a: str, b: str) -> int:
-    """Edit distance where swapping two neighbouring letters ("teh" -> "the") counts as one change."""
     la, lb = len(a), len(b)
     d = [[0] * (lb + 1) for _ in range(la + 1)]
     for i in range(la + 1):
@@ -98,8 +82,6 @@ def _osa(a: str, b: str) -> int:
 
 
 def is_real_change(before: str, after: str) -> bool:
-    """True if the edit changes what the message says. Case, spacing, punctuation, emoji and one-letter typo fixes in
-    longer words don't count. Adding, removing or swapping a word (or any short word) does."""
     if before == after:
         return False
     a, b = _words(before), _words(after)
@@ -146,8 +128,6 @@ def was_edited(message_id: int) -> bool:
 
 
 def add_sent(message_id: int, sent_id: int) -> bool:
-    """Remember one message Yuki sent for this trigger. Returns True if the trigger was already caught being edited,
-    meaning the caller should delete `sent_id` right away."""
     e = _tracked.get(message_id)
     if e is None:
         return False
@@ -162,8 +142,6 @@ def set_reply(message_id: int, reply: str) -> None:
 
 
 def on_edit(message_id: int, new_content: str) -> Entry | None:
-    """Call for every edit. Returns the entry when the CALLER now has to judge it (a real change, inside the window,
-    nobody judging yet). While a judgement is running, newer edits are just stored and picked up by next_pending()."""
     if not ENABLED:
         return None
     e = _tracked.get(message_id)
@@ -183,8 +161,6 @@ def on_edit(message_id: int, new_content: str) -> Entry | None:
 
 
 def next_pending(e: Entry, judged_content: str) -> str | None:
-    """After an OK verdict: the newer text that arrived during the judgement and still needs judging, else None
-    (and the entry is free to be judged again on the next edit)."""
     if e.latest != judged_content and is_real_change(e.original, e.latest):
         return e.latest
     e.judging = False
@@ -192,7 +168,6 @@ def next_pending(e: Entry, judged_content: str) -> str | None:
 
 
 def flag(e: Entry) -> None:
-    """The edit was judged a trick: stop answering this message and remember we called it out."""
     e.edited = True
     e.called_out = True
     e.judging = False
@@ -204,7 +179,6 @@ def too_many_judges(e: Entry) -> bool:
 
 
 def obviously_bad(before: str, after: str) -> bool:
-    """Plain-code check, no AI: did the edit ADD a slur, strong swear, invite, email, phone number or link?"""
     def flags(t: str) -> set:
         out = set()
         if has_slur(t) or has_hate_slur(t):

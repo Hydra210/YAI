@@ -1,16 +1,3 @@
-"""Slang learning: now and then Yuki asks what a word means so he can pick it up.
-
-How it works (all automatic, nobody has to talk to him):
-  1. on a message that wasn't aimed at him, plain code decides IF he should even look: the feature is on for the server, the
-     channel isn't switched off, nothing is pending there, the cooldowns are over, and a dice roll (SLANG_CHANCE) passes.
-  2. only then one small model call reads the message plus a bit of chat and picks a term he honestly can't work out from context
-     (or says none, which is the usual answer). code writes the actual question, so he can't say anything weird.
-  3. he replies to that message asking what it means. the person (or anyone replying to his question) explains, a second small
-     call turns that into a short definition, and he saves it per server. learned slang is then part of what he knows there.
-
-Staff can check learned slang with /slang status and /slang list. Slang controls live in the web dashboard (/dashboard).
-Everything is saved per server in the same facts table as the rest of his fast memory, so it survives restarts.
-"""
 
 from __future__ import annotations
 
@@ -144,7 +131,6 @@ class Slang:
         return [str(x).lower() for x in (self.mem.fast_get(gid, "slang_skipped") or [])]
 
     def channel_off(self, channel, gid: int) -> bool:
-        """True if he must not ask in this channel. Threads follow their parent channel, channels follow their category."""
         ids = set(self.settings(gid)["off_channels"])
         if not ids or channel is None:
             return False
@@ -155,7 +141,6 @@ class Slang:
         return bool(ids & {c for c in check if c})
 
     def block(self, gid: int) -> str:
-        """What he learned here, for his system prompt. Empty when nothing was learned yet."""
         items = sorted(self.terms(gid).items(), key=lambda kv: -kv[1]["ts"])[:25]
         if not items:
             return ""
@@ -179,7 +164,6 @@ class Slang:
 
     @staticmethod
     def _plain(message: discord.Message) -> str:
-        """The message text without links, pings and custom emoji."""
         return _clean_line(_URL.sub("", message.content or ""), 400)
 
     @staticmethod
@@ -206,7 +190,6 @@ class Slang:
 
 
     def maybe_ask(self, message: discord.Message) -> bool:
-        """Called for messages that weren't aimed at him. Returns True when he started looking at this one."""
         if (CHECK_CHANCE <= 0 or message.guild is None or message.author.id in self.mem.optouts
                 or not channel_policy.conversation_allowed(self.mem, message.guild, message.channel)):
             return False
@@ -316,7 +299,6 @@ class Slang:
 
 
     async def check_answer(self, message: discord.Message) -> bool:
-        """True when this message was the answer to one of his questions (so nothing else should answer it)."""
         if message.guild is None or not self.pending or message.author.id in self.mem.optouts:
             return False
         now = time.time()

@@ -1,8 +1,3 @@
-"""Provider-side Groq rate-limit telemetry and preflight throttling.
-
-This module is ordinary application middleware. It is never exposed to the
-LLM as a function/tool and never places credentials in logs.
-"""
 from __future__ import annotations
 
 import asyncio
@@ -75,11 +70,6 @@ def _emit(level: str, event: str, **fields) -> None:
 
 
 def max_request_budget(keys) -> int:
-    """Return the largest safe single-request budget across the supplied organizations.
-
-    This is a per-organization ceiling, not a combined pool ceiling: one completion
-    still runs through one Groq organization.
-    """
     budgets = []
     for key in keys:
         state = _state(key)
@@ -93,13 +83,6 @@ def max_request_budget(keys) -> int:
 
 
 async def reserve_best(keys, model: str, estimated_tokens: int) -> int:
-    """Atomically reserve the healthiest available organization with the most headroom.
-
-    keys is an ordered sequence of (API key, safe display label) pairs. The
-    order is only a tie-breaker; capacity and in-flight load drive selection.
-    Returns the selected position in keys and waits only when every pool is
-    temporarily saturated.
-    """
     if not keys:
         raise RuntimeError("no Groq organizations are available")
     estimate = max(1, int(estimated_tokens))
@@ -210,7 +193,6 @@ async def reserve_best(keys, model: str, estimated_tokens: int) -> int:
 
 
 async def before_request(key: str, model: str, estimated_tokens: int, key_label: str) -> float:
-    """Wait for this key's known provider quota to permit the predicted request."""
     started = time.monotonic()
     while True:
         wait_for = 0.0
@@ -304,7 +286,6 @@ async def before_request(key: str, model: str, estimated_tokens: int, key_label:
 
 
 def record_response(key: str, model: str, headers, usage, key_label: str, status: str = "success") -> None:
-    """Save exact provider headers and actual usage when the response supplies them."""
     normalized = {str(k).lower(): v for k, v in (headers or {}).items()}
     token_limit = _number(normalized, "x-ratelimit-limit-tokens")
     token_remaining = _number(normalized, "x-ratelimit-remaining-tokens")
@@ -374,11 +355,6 @@ def record_error(key: str, model: str, error, key_label: str) -> None:
 
 
 def release_reservation(key: str, key_label: str) -> None:
-    """Release an in-flight slot when a request task is cancelled.
-
-    Token reservations are intentionally not refunded because the provider may
-    already have received part or all of the cancelled request.
-    """
     state = _state(key)
     state["label"] = str(key_label)[:40]
     state["in_flight"] = max(0, state.get("in_flight", 0) - 1)
@@ -389,7 +365,6 @@ def release_reservation(key: str, key_label: str) -> None:
 
 
 def register_key(key: str, key_label: str) -> None:
-    """Register a configured account without exposing its credential."""
     state = _state(key)
     state["label"] = str(key_label)[:40]
 
@@ -399,7 +374,6 @@ def snapshot(
     aggregate_labels: set[str] | None = None,
     usage_labels: set[str] | None = None,
 ) -> dict:
-    """Return secret-free per-visible-key telemetry and aggregate pool capacity."""
     now = time.monotonic()
     pools = []
     events = []

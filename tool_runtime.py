@@ -1,9 +1,3 @@
-"""Yuki's native tool runtime.
-
-The model sees one compact entry point. Yuki owns discovery, validation, dispatch,
-execution limits, and result formatting; individual skill schemas stay inside the
-runtime instead of being sent to the model one-by-one.
-"""
 from __future__ import annotations
 
 import json
@@ -16,7 +10,6 @@ MAX_BATCH_STEPS = 4
 
 
 def schema(available_skills: Iterable) -> dict:
-    """Build the single model-facing tool schema from the skills available this turn."""
     skills = list(available_skills)
     names = [skill.name for skill in skills]
     catalog = []
@@ -82,7 +75,6 @@ def schema(available_skills: Iterable) -> dict:
 
 
 def available_names(tool_schema: dict) -> set[str]:
-    """Read the allow-list from the runtime-generated tool catalog."""
     try:
         description = tool_schema["function"]["description"]
     except (KeyError, TypeError):
@@ -101,7 +93,6 @@ def available_names(tool_schema: dict) -> set[str]:
 
 
 def parse_request(raw, allowed_names: set[str]) -> tuple[list[dict] | None, str | None]:
-    """Parse a native request. A legacy single-tool envelope is accepted for recovery."""
     payload, why = llm_recovery.parse_tool_args(raw)
     if payload is None:
         return None, f"invalid Yuki tool request: {why}"
@@ -138,7 +129,6 @@ def parse_request(raw, allowed_names: set[str]) -> tuple[list[dict] | None, str 
 
 
 def step_key(step: dict) -> tuple[str, str]:
-    """Stable deduplication key for one operation within a reply."""
     encoded = json.dumps(step["arguments"], sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return step["tool"], encoded
 

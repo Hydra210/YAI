@@ -1,9 +1,3 @@
-"""Tiny DB-API compatibility layer for Yuki's Cloudflare D1 Worker.
-
-The Worker URL and bearer key are supplied only through service environment
-variables. Discord snowflakes are sent as decimal strings to avoid JS precision
-loss, while ordinary counters/timestamps remain integers.
-"""
 from __future__ import annotations
 
 import base64

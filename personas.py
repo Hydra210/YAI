@@ -1,17 +1,3 @@
-"""Per-person personas for Yuki.
-
-A persona is a short list of standing instructions one person gave Yuki about how to act *with them*
-("talk like a pirate", "call me boss", "keep it to one line", "be nicer to me"). They are stored per Discord
-user id and only ever injected into the prompt when that same person is the one Yuki is replying to, so one
-person's persona never leaks into how he talks to anyone else.
-
-Storage:
-  - Cloudflare D1 only via YUKI_MEMORY_URL and YUKI_MEMORY_API_KEY. Missing configuration is a startup error;
-    there is deliberately no SQLite or local-file fallback.
-
-All methods are synchronous and thread safe; call them with asyncio.to_thread from the bot. Reads are served
-from an in-memory cache, so normal chat never waits on the database.
-"""
 
 from __future__ import annotations
 
@@ -55,7 +41,6 @@ class PersonaStore:
 
 
     def _connect(self) -> bool:
-        """(Re)open the database. Returns False (and logs) if it can't, instead of crashing the bot."""
         try:
             if self.pg is not None:
                 try:
@@ -79,7 +64,6 @@ class PersonaStore:
             return False
 
     def _execute(self, sql_pg: str, sql_lite: str, args: tuple, fetch: bool = False):
-        """Run one statement, reconnecting once if the Postgres connection dropped."""
         for attempt in (1, 2):
             try:
                 if self.pg is None or self.pg.closed:
@@ -95,7 +79,6 @@ class PersonaStore:
 
 
     def get(self, user_id: int) -> list[str]:
-        """The person's current directives (empty list = default Yuki)."""
         with self.lock:
             if user_id in self.cache:
                 return list(self.cache[user_id])
@@ -120,7 +103,6 @@ class PersonaStore:
             return list(directives)
 
     def _save(self, user_id: int, directives: list[str]) -> bool:
-        """Write to the cache first (so it applies immediately), then the database. False = db write failed."""
         self.cache[user_id] = list(directives)
         payload = json.dumps(directives)
         now = int(time.time())
@@ -143,10 +125,6 @@ class PersonaStore:
             return False
 
     def add(self, user_id: int, instruction: str, replace: bool = False) -> tuple[list[str], bool, str]:
-        """Add (or, with replace=True, swap in) one instruction.
-
-        Returns (directives_now, saved_to_db, note). `note` explains what happened for the model to relay.
-        """
         directive = clean_directive(instruction)
         if len(directive) < 3:
             return self.get(user_id), True, "that instruction was empty"
@@ -164,7 +142,6 @@ class PersonaStore:
             return list(current), ok, note
 
     def _current(self, user_id: int) -> list[str]:
-        """Cached directives, loading from the database on a cache miss. Caller holds the lock."""
         if user_id not in self.cache:
             self.cache[user_id] = self._load_unlocked(user_id)
         return list(self.cache[user_id])
@@ -184,9 +161,6 @@ class PersonaStore:
         return []
 
     def remove(self, user_id: int, match: str | None = None) -> tuple[int, bool]:
-        """Remove directives containing `match` (case-insensitive), or everything if match is empty.
-
-        Returns (how_many_removed, saved_to_db)."""
         with self.lock:
             current = self._current(user_id)
             if not current:
@@ -203,6 +177,5 @@ class PersonaStore:
             return removed, ok
 
     def delete_user(self, user_id: int) -> bool:
-        """Wipe everything (used by /memory forget)."""
         with self.lock:
             return self._save(user_id, [])

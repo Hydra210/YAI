@@ -1,14 +1,3 @@
-"""Yuki's version, update log and "what can you do" notes.
-
-This is the one place to edit when you ship something:
-  1. bump VERSION (and VERSION_NOTE, the one-liner shown next to it)
-     version format is always 1.MAJOR.MINOR.PATCH, four numbers (e.g. 1.15.0.0): bump MAJOR for big releases, MINOR for new features,
-     PATCH for small fixes, and reset the numbers to its right to 0
-  2. add a new entry at the TOP of CHANGELOG
-Yuki reads this through the `whats_new` and `about_yuki` skills (so he can answer "what's new" / "what can you do" in
-his own words), and people can see it with `/about`. Keep entries short and factual: he only knows what is written here,
-so if a feature isn't listed he'll say he doesn't know about it rather than guess.
-"""
 
 from __future__ import annotations
 
@@ -284,12 +273,6 @@ ABOUT = {
 TOPICS = tuple(ABOUT)
 
 
-def version_line() -> str:
-    return f"v{VERSION} ({VERSION_DATE}): {VERSION_NOTE}"
-
-
-def format_changelog(count: int = 1, limit: int = 2300) -> str:
-    """The newest `count` versions as plain text for Yuki (or for /about)."""
     count = max(1, min(int(count or 1), len(CHANGELOG)))
     parts = [f"current version: {version_line()}"]
     for e in CHANGELOG[:count]:

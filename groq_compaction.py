@@ -1,4 +1,3 @@
-"""Safe prompt compaction for requests constrained by a single Groq organization's TPM."""
 
 from __future__ import annotations
 
@@ -37,7 +36,6 @@ def _copy_messages(messages):
 
 
 def _drop_oldest_unit(items, system_index, protected_start):
-    """Drop an old message and its tool results, never crossing the latest user turn."""
     start = system_index + 1
     if start >= protected_start:
         return protected_start, False
@@ -76,7 +74,6 @@ def _shorten_tool_results(items, target_chars=1800):
 
 
 def compact_messages(messages, tools=None, output_tokens=0, budget=6500):
-    """Return (compacted_messages, estimate); never truncate the newest user message or tool schema."""
     items = _copy_messages(messages)
     budget = max(1, int(budget))
     if estimate_tokens(items, tools, output_tokens) <= budget:

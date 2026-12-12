@@ -1,8 +1,3 @@
-"""Centralized, privacy-safe runtime diagnostics for Yuki.
-
-This module intentionally records metadata, not message bodies, prompts, tokens,
-OAuth credentials, authorization headers, or arbitrary request payloads.
-"""
 from __future__ import annotations
 
 import collections

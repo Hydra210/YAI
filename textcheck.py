@@ -1,19 +1,3 @@
-"""Plain-Python text checks for Yuki's moderation. No AI, no network, no tokens: just regex and a little context scoring.
-
-What's here
-  - analyze_harassment(): bullying / personal attacks / telling people to hurt themselves / threats, scored 0-3
-  - has_hate_slur():      slurs other than the n-word (that one lives in moderation.py)
-  - has_strong_swear():   strong swearing in general (for servers whose rules ban cursing)
-  - find_links() / has_personal_info()
-
-The hard part of bullying detection is not the word list, it's WHO the words are aimed at. "this game is fucking trash" is fine,
-"you worthless piece of shit" is not. So an insult only counts when it is aimed at someone: the message says "you/u/ur", or it
-mentions / replies to another member, or it is an order like "shut up". Banter markers (lol, lmao, jk...) and friendly words
-(love you, thanks) turn a hit down a notch, and negations ("you're not stupid") cancel it. Repetition then turns it back up
-(see Mod._harassment in moderation.py), because bullying is a pattern.
-
-Severity: 0 nothing | 1 mild (react only, escalates if repeated) | 2 reminder + staff ping | 3 serious (self-harm bait, threats)
-"""
 
 from __future__ import annotations
 
@@ -38,7 +22,6 @@ _REPEATS = re.compile(r"([a-z])\1{2,}")
 
 
 def soft_norm(text: str) -> str:
-    """Lowercase, drop mentions/emoji tags, undo lookalike letters and in-word leetspeak, squash fuuuuck -> fuuck."""
     t = _MENTION_TOKEN.sub(" ", (text or "")[:4000])  # was 1000: anything after that was never checked
     t = unicodedata.normalize("NFKD", t.lower())
     t = "".join(c for c in t if not unicodedata.combining(c))
@@ -49,7 +32,6 @@ def soft_norm(text: str) -> str:
 
 
 def _b(pattern: str) -> str:
-    """Wrap in word boundaries that also treat digits as word characters."""
     return rf"(?<![a-z0-9])(?:{pattern})(?![a-z0-9])"
 
 
@@ -183,7 +165,6 @@ def _negated(t: str, start: int) -> bool:
 
 
 def analyze_harassment(text: str, directed_ctx: bool = False) -> tuple[int, str]:
-    """(severity 0-3, short reason). directed_ctx = the message mentions or replies to another member."""
     t = soft_norm(text)
     if len(t.strip()) < 3:
         return 0, ""
@@ -242,7 +223,6 @@ LINK_ALLOW = _DEFAULT_LINK_ALLOW + _extra_allow
 
 
 def find_links(text: str, allow=None) -> list:
-    """URLs in the text whose domain is not on the allow list (gifs and discord's own links are fine by default)."""
     allow = LINK_ALLOW if allow is None else allow
     bad = []
     for u in _URL.findall(text or ""):

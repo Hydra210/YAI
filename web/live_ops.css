@@ -1,4 +1,4 @@
-/* Creator-only Yuki Live Ops monitor */
+
 .ops-page{max-width:1320px}
 .ops-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:24px;margin:12px 0 30px}
 .ops-heading h1{margin:8px 0 7px;color:#f4f4f4;font-size:clamp(26px,4vw,36px);letter-spacing:-.045em}

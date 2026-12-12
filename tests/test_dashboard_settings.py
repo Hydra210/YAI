@@ -189,7 +189,7 @@ class DashboardTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(fields["staff_role_override"]["value"], "")
 
     async def test_permissions_and_cross_guild(self):
-        # Delegates may manage ordinary controls but never access or slur exceptions.
+
         fields = await self.fields(self.normal)
         self.assertIn("enabled", fields)
         self.assertNotIn("access_level", fields)
@@ -227,7 +227,7 @@ class DashboardTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_global_bot_owner_is_not_automatically_guild_admin(self):
         self.mod.is_bot_owner = lambda uid: uid == self.normal.id
-        # Remove delegation; bot owner may manage general settings via command parity.
+
         self.mem.data[self.gid]["access"]["users"] = []
         fields = await self.fields(self.normal)
         self.assertIn("enabled", fields)
@@ -258,7 +258,7 @@ class DashboardTests(unittest.IsolatedAsyncioTestCase):
     async def test_cross_guild_role_channel_member_and_id_validation(self):
         other = Guild(200)
         other.members[600] = Member(other, 600)
-        # Even a compromised or incorrect resolver must not return a foreign member.
+
         self.g.members[600] = other.members[600]
         for field, value in [("access_users", ["600"]), ("yuki_server_bans", ["600"]),
                              ("exempt_channels", ["999"]), ("access_roles", ["999"])]:
@@ -359,7 +359,7 @@ class DashboardTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.mod.enforced(self.gid)["harassment"]["text"], first["correction"])
         self.assertNotIn("invites", self.mod.enforced(self.gid))
 
-        # Parser punctuation/rephrasing retains a conservative annotation match.
+
         self.mem.data[self.gid]["rules"][0]["text"] = "Be respectful."
         refreshed = {rule["n"]: rule for rule in self.mod.effective_rules(self.gid)}
         self.assertEqual(refreshed[1]["text"], first["correction"])
@@ -388,7 +388,7 @@ class DashboardTests(unittest.IsolatedAsyncioTestCase):
     async def test_skips_save_wording_and_match_after_reorder_or_reparse(self):
         fields = await self.fields()
         rule = fields["skipped_rules"]
-        self.assertEqual(len(rule["value"]), 2)  # includes unmatched historical rule
+        self.assertEqual(len(rule["value"]), 2)
         new_rule = next(o["value"] for o in rule["options"] if "advertising" in o["label"])
         chosen = rule["value"] + [new_rule]
         await self.update(self.ctx, self.g, self.manager, {"skipped_rules": chosen})
@@ -456,8 +456,8 @@ class DashboardTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.fields())["slang_forget"]["value"], "")
 
     async def test_sequential_dashboard_updates_preserve_siblings(self):
-        # Each save uses a newly loaded baseline, as the browser does after a
-        # successful write. Concurrent stale editors are rejected separately.
+
+
         await self.update(self.ctx, self.g, self.manager, {"enabled": True})
         await self.update(self.ctx, self.g, self.manager, {"reactions": False})
         await self.update(self.ctx, self.g, self.manager, {"ping_users": True})
@@ -484,8 +484,8 @@ class DashboardTests(unittest.IsolatedAsyncioTestCase):
         return self.g, self.manager
 
     async def test_external_conflict_during_member_resolution_fails_without_write(self):
-        # The caller waited on REST verification while a slash command changed
-        # the same fact. The dashboard must not overwrite the intervening edit.
+
+
         ready, resume = asyncio.Event(), asyncio.Event()
         new = Member(self.g, 555)
         async def fetch(ident):
@@ -520,8 +520,8 @@ class DashboardTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.mem.writes, [])
 
     async def test_channel_options_use_fresh_permissions_and_overwrites(self):
-        # Cached permissions_for lies; the authenticated member's fresh roles
-        # plus the channel's overwrite determine whether the name is shown.
+
+
         self.g.default_role = self.g.roles[0]
         current = discord.Permissions.none()
         current.view_channel = False

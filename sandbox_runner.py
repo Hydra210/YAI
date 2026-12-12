@@ -1,20 +1,3 @@
-"""Child-process runner for Yuki's run_python skill.
-
-Started as:  python -I sandbox_runner.py <workdir> <mem_mb>   (cwd = workdir, empty environment)
-
-It reads <workdir>/main.py, installs a policy with sys.addaudithook(), then executes the code.
-The policy (best effort, defense in depth, NOT a real sandbox):
-
-  - no network (socket.*), no spawning processes (subprocess, os.system, fork, exec), no ctypes
-  - files can only be written inside <workdir>
-  - files can only be read inside <workdir> and the Python install (stdlib / site-packages / zoneinfo / fonts)
-    so the bot's source, database file, .env, /etc, /proc etc. are not readable
-  - no symlinks / hardlinks (so a link in <workdir> can't point at something outside it)
-  - native extension modules can only be loaded from the Python install
-
-Audit hooks can't be removed once installed, but a determined attacker may still find a way around them.
-If you need real isolation run the bot in a container / VM with nothing valuable in it.
-"""
 
 import os
 import sys

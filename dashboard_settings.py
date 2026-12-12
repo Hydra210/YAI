@@ -1,11 +1,3 @@
-"""Guild-scoped dashboard adapter for the bot's existing fast-memory settings.
-
-Call these functions on the bot event loop with an authenticated, freshly resolved
-Discord Member and its Guild.  This module does not authenticate HTTP requests.
-Dashboard writes for the same guild are serialized, validated and committed in a
-single fact transaction. Slash commands that read and then write without a
-compare-and-update can still overwrite an intervening dashboard save.
-"""
 from __future__ import annotations
 
 import asyncio
@@ -95,7 +87,6 @@ def _option(value, label):
 
 
 def _ids(values):
-    """Stored ids are ints in most facts, but a few older installs use strings."""
     return [str(x) for x in values if isinstance(x, (str, int)) and not isinstance(x, bool)]
 
 
@@ -158,7 +149,6 @@ def _channel_options(guild, member, selected=()):
 
 
 def _conversation_channel_options(guild, member, selected=()):
-    """Offer all visible guild channels and categories without disclosing hidden names."""
     visible = {option["value"] for option in _channel_options(guild, member, ())}
     out, seen = [], set()
     for channel in getattr(guild, "channels", ()):
@@ -203,7 +193,6 @@ def _rule_token(prefix, entry, occurrence):
 
 
 def _rules_view(mod, gid):
-    """Current rules plus unmatched saved entries; values never depend on list order."""
     rules = mod.rules(gid)[:25]
     entries = mod.skipped_entries(gid)
     options, selected, records, seen = [], [], {}, {}
@@ -240,7 +229,6 @@ def _rules_view(mod, gid):
 
 
 def _rule_annotations_view(mod, guild):
-    """Current extracted rules plus unmatched annotations, without trusting client-supplied rule metadata."""
     gid = guild.id
     rules = [r for r in mod.rules(gid)[:25]
              if isinstance(r, dict) and "n" in r and isinstance(r.get("text"), str)

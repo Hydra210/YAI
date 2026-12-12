@@ -90,7 +90,7 @@
       top.append(identity, status); card.append(top);
       const mini = node('div', 'ops-key-stats');
       mini.append(node('div', '', fmt(pool.in_flight) + ' <small>in flight</small>'), node('div', '', fmt(pool.requests) + ' <small>requests</small>'), node('div', '', fmt(pool.tokens) + ' <small>tokens</small>'));
-      // Keep dynamic counters as text nodes rather than interpreting server strings as HTML.
+     
       mini.replaceChildren();
       [['in flight', pool.in_flight], ['requests', pool.requests], ['tokens', pool.tokens]].forEach(([label, value]) => {
         const item = node('div', 'ops-key-stat');
@@ -173,7 +173,7 @@
       statsNav.insertAdjacentElement('afterend', nav);
       nav.classList.add('ready');
       if (active) render(data);
-    } catch (_) { /* Non-owner dashboard sessions intentionally do not get this page. */ }
+    } catch (_) {  }
   }
   install();
   const observer = new MutationObserver(() => {

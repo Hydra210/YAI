@@ -1,10 +1,3 @@
-"""Owner-only Yuki Pilot control plane.
-
-The browser receives an opaque HttpOnly session cookie. The shared KEYS_PAGE_TOKEN
-is used only at login; it is never stored in browser storage or sent on later API calls.
-Pilot mode is a short lease renewed by heartbeat, so closing/disconnecting the page
-automatically restores normal bot behavior.
-"""
 from __future__ import annotations
 
 import asyncio
@@ -97,7 +90,6 @@ def typing_in_channel(channel_id: str) -> list[dict]:
 
 
 def is_explicit_dm_request(content: str) -> bool:
-    """Recognize a direct, positive request to DM the person who wrote the message."""
     text = content or ""
     asks_for_dm = bool(re.search(
         r"\b(dm|message|text)\s+me\b|\bsend me (?:a )?(?:dm|message|private message)\b|\bmessage me privately\b|\bhit me up in dms\b",

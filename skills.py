@@ -1,27 +1,3 @@
-"""Yuki's skill registry and execution layer.
-
-The bot's Python code owns the actual work (lookups, searching memory, converting
-images). The model sees one compact native tool interface, with only relevant
-capabilities listed for the current message. tool_runtime.py validates and routes
-the model's ordered operations into this registry; every result is bounded.
-
-Adding a skill = write an async function and decorate it:
-
-    @skill("util", "what it does", {"arg": P("string", "what it is")}, required=["arg"])
-    async def my_skill(ctx, arg):
-        return "plain text result"
-
-Groups:
-  core     always offered: list_skills, set_persona, clear_persona, run_python (last-resort fallback)
-  discord / memory / media / util / web / search / about : offered when the message looks like it needs them
-
-Privacy rules baked in:
-  - Anything that reads channels / old messages only looks at channels the *person
-    asking* can see themselves.
-  - Skills never touch env vars, tokens or the database file directly.
-  - run_python is a fallback for when no real skill fits. It's off unless ENABLE_RUN_PYTHON=1, it only runs
-    code the model wrote itself (not code a user pasted), and it runs in sandbox_runner.py's restricted child.
-"""
 
 from __future__ import annotations
 
@@ -87,7 +63,6 @@ def _env_flag(name: str) -> bool:
 
 @dataclass
 class Ctx:
-    """Everything a skill is allowed to know about who asked and where."""
 
     client: discord.Client
     mem: Any
@@ -162,8 +137,6 @@ class Ctx:
 
     @property
     def python_ok(self) -> bool:
-        """run_python is a fallback anyone can trigger (through Yuki) once ENABLE_RUN_PYTHON=1.
-        Set RUN_PYTHON_OWNER_ONLY=1 to lock it back to OWNER_ID."""
         if not _env_flag("ENABLE_RUN_PYTHON"):
             return False
         if _env_flag("RUN_PYTHON_OWNER_ONLY") and not self.is_owner:
@@ -198,7 +171,6 @@ class Ctx:
         return bool(p.view_channel and p.read_message_history)
 
     def visible_channel_ids(self):
-        """Channel ids the asker can read. None = no restriction needed (their own DM scope)."""
         if self.guild is None:
             return None if self.scope < 0 else set()
         if self.member is None:
@@ -217,7 +189,6 @@ class Ctx:
     # --- images
 
     async def find_image(self, scan_history: bool = True):
-        """Image attachment: this message -> the message being replied to -> last few messages."""
         if self._image is not None:
             return self._image
         for a in self.attachments:
@@ -383,7 +354,6 @@ TRIGGERS = {
 
 
 def usable_skills(ctx: Ctx) -> list[Skill]:
-    """Every skill this person can use right now (ignores keyword routing)."""
     out = []
     for s in SKILLS.values():
         if s.owner_only and not ctx.is_owner:
@@ -395,7 +365,6 @@ def usable_skills(ctx: Ctx) -> list[Skill]:
 
 
 def select_skills(text: str, ctx: Ctx) -> list[Skill]:
-    """SKILLS_MODE=auto (default) | always | off"""
     mode = os.getenv("SKILLS_MODE", "auto").strip().lower()
     if mode == "off":
         return []
@@ -426,7 +395,6 @@ def _usage_hint(sk: Skill) -> str:
 
 
 async def call_skill(ctx: Ctx, name: str, raw_args) -> str:
-    """Run one skill call from the model. Always returns a short string, never raises."""
     sk = SKILLS.get(name)
     if sk is None or (sk.owner_only and not ctx.is_owner):
         return f"there is no skill called {name}. call list_skills to see what exists; if nothing fits, tell them you can't do that"
@@ -484,8 +452,6 @@ def _fmt_ts(ts: int) -> str:
 
 
 def _msg_text(m) -> str:
-    """Message text including embeds. Rules / announcements are very often posted as embeds, which
-    m.content alone would miss."""
     parts = []
     if m.clean_content:
         parts.append(m.clean_content)
@@ -511,7 +477,6 @@ async def _to_thread(fn, *args, **kwargs):
 
 
 async def resolve_user(ctx: Ctx, ref):
-    """Turn 'bob', '@bob', '<@123>' or an id into (user_id, Member|User|None). None ref = the asker."""
     ref = str(ref).strip() if ref is not None else ""
     if not ref or ref.lower() in ("me", "myself", "i", "my"):
         return ctx.user.id, (ctx.member or ctx.user)
@@ -554,7 +519,6 @@ async def resolve_user(ctx: Ctx, ref):
 
 
 def resolve_channel(ctx: Ctx, ref):
-    """Find a channel the asker can see. No ref = current channel. Hidden channels look like they don't exist."""
     ref = str(ref).strip() if ref is not None else ""
     if not ref:
         return ctx.channel
@@ -1122,7 +1086,6 @@ def _canon(fmt: str) -> str:
 
 
 def _process(data: bytes, filename: str, fmt: str | None, resize: tuple | None):
-    """Runs in a worker thread. Returns (bytes, out_filename, note)."""
     im = _open(data)
     src_fmt = _canon(im.format or "png")
     target = fmt or (src_fmt if src_fmt in ("gif", "png", "jpg", "webp") else "png")
@@ -1560,7 +1523,6 @@ def _wrap(draw, text: str, font, max_w: float) -> list:
 
 
 def _fit(draw, text: str, max_w: float, max_h: float, start: int):
-    """Biggest font size where the wrapped text fits the box. Returns (font, lines, line_height, size)."""
     size = max(start, 14)
     while size > 12:
         font = _font(size)
@@ -1574,7 +1536,6 @@ def _fit(draw, text: str, max_w: float, max_h: float, start: int):
 
 
 def _meme(data: bytes, filename: str, top: str, bottom: str, style: str, file_limit: int):
-    """Runs in a worker thread. Returns (bytes, out_filename, note)."""
     im = _open(data)
     frames = _frames(im)
     w, h = im.size
@@ -1804,7 +1765,6 @@ _TEXT_TYPES = ("application/json", "application/xml", "application/xhtml+xml", "
 
 
 def _ip_ok(ip: str) -> bool:
-    """True only for normal public internet addresses (no localhost, private ranges, link-local, metadata IPs...)."""
     try:
         addr = ipaddress.ip_address(str(ip).split("%")[0])
     except ValueError:
@@ -1857,7 +1817,6 @@ def _public_resolver():
     from aiohttp.abc import AbstractResolver
 
     class PublicOnlyResolver(AbstractResolver):
-        """Resolve names, but refuse to hand back anything that isn't a public address (stops DNS tricks)."""
 
         async def resolve(self, host, port=0, family=socket.AF_UNSPEC):
             infos = await asyncio.get_running_loop().getaddrinfo(host, port, family=family, type=socket.SOCK_STREAM)
@@ -1877,7 +1836,6 @@ def _public_resolver():
 
 
 def validate_url(url: str) -> str:
-    """Raise ValueError unless this is a plain public http(s) link. Returns the hostname."""
     u = urlparse(url)
     if u.scheme not in ("http", "https") or not u.hostname:
         raise ValueError("only normal http/https links work")
@@ -1917,10 +1875,6 @@ def _headers_for(attempt: int) -> dict:
 
 
 async def fetch_public(url: str, *, max_bytes: int = MAX_FETCH_BYTES, hops: int = 4) -> tuple[str, str, str]:
-    """GET a public http(s) page. Returns (final_url, content_type, text). Raises ValueError with a short reason.
-
-    Every hop is re-validated, and the connection itself only accepts public addresses (see _public_resolver),
-    so redirects and DNS tricks can't aim it at localhost, the cloud metadata address or other private hosts."""
     attempt = 0  # a site that answers 403/429/406 gets retried with a different browser identity
     for _ in range(hops + 1 + len(_BROWSER_UAS)):
         validate_url(url)
@@ -2029,7 +1983,6 @@ def _strip_tags(raw: str) -> str:
 
 
 def parse_ddg(body: str, limit: int = 5) -> list:
-    """Pull (title, url, snippet) out of DuckDuckGo's plain html results page."""
     out = []
     for chunk in re.split(r'<div[^>]+class="[^"]*\bresult\b[^"]*"[^>]*>', body)[1:]:
         a = re.search(r'<a\s+([^>]*class="[^"]*result__a[^"]*"[^>]*)>(.*?)</a>', chunk, re.S)
@@ -2064,7 +2017,6 @@ async def _search_ddg(query: str, recent: bool) -> list:
 
 
 def parse_ddg_lite(body: str, limit: int = 5) -> list:
-    """DuckDuckGo's even plainer 'lite' page: a table of result links followed by snippet cells."""
     out = []
     for m in re.finditer(r"<a\s+([^>]*class=['\"]result-link['\"][^>]*)>(.*?)</a>(.*?)(?=<a[^>]+class=['\"]result-link|\Z)", body, re.S):
         href = re.search(r"href=['\"]([^'\"]+)['\"]", m.group(1))
@@ -2092,7 +2044,6 @@ async def _search_ddg_lite(query: str, recent: bool) -> list:
 
 
 async def _search_wikipedia(query: str, recent: bool) -> list:
-    """Last resort: no key, never blocks. Only good for facts and topics (not news)."""
     url = f"https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch={quote_plus(query)}&srlimit=5&format=json&utf8=1"
     _final, _ctype, body = await fetch_public(url, max_bytes=200_000)
     data = json.loads(body)
@@ -2120,7 +2071,6 @@ async def _search_tavily(key: str, query: str, recent: bool) -> list:
 
 
 async def _api_json(method: str, url: str, *, headers: dict, params: dict | None = None, body: dict | None = None):
-    """Call a search API (fixed, trusted urls from the env/config) and return parsed json. Never logs the key."""
     import aiohttp
 
     timeout = aiohttp.ClientTimeout(total=15)
@@ -2136,7 +2086,6 @@ def _clip(x) -> str:
 
 
 async def _search_serper(key: str, query: str, recent: bool) -> list:
-    """Real Google results through serper.dev (a search API, not scraping)."""
     body = {"q": query, "num": 5, "gl": "us", "hl": "en"}
     if recent:
         body["tbs"] = "qdr:w"
@@ -2157,7 +2106,6 @@ async def _search_brave(key: str, query: str, recent: bool) -> list:
 
 
 async def _search_searxng(base: str, query: str, recent: bool) -> list:
-    """A SearXNG instance (yours, or a public one with json enabled) that mixes Google, Bing, DuckDuckGo and others."""
     params = {"q": query, "format": "json", "safesearch": 0}
     if recent:
         params.update({"categories": "news", "time_range": "week"})
@@ -2166,7 +2114,6 @@ async def _search_searxng(base: str, query: str, recent: bool) -> list:
 
 
 async def _show_searching_status(ctx: Ctx) -> None:
-    """Swap Yuki's temporary thinking animation for the web-search animation."""
     status_message = getattr(ctx, "status_message", None)
     if not pilot_control.indicator_enabled("searching_web"):
         return
@@ -2200,7 +2147,6 @@ MEDIA_ACTIVITY_GIFS = {
 
 
 async def _show_skill_status(ctx: Ctx, skill_name: str) -> None:
-    """Swap the thinking animation for the GIF that matches the active media tool."""
     filename = MEDIA_ACTIVITY_GIFS.get(skill_name)
     status_message = getattr(ctx, "status_message", None)
     if not filename or status_message is None:
@@ -2290,8 +2236,6 @@ def _squash(s: str) -> str:
 
 
 def _is_users_own_code(code: str, user_text: str) -> bool:
-    """True when the 'code' Yuki wants to run is just what the person pasted/typed. Yuki's python is for
-    jobs he writes code for himself; it isn't a way to make him run someone's commands."""
     c, u = _squash(code), _squash(user_text)
     return len(c) >= 24 and c in u
 
@@ -2315,9 +2259,6 @@ PY_MAX_OUTPUT = 1_000_000  # bytes of output after which the script is killed
 
 
 async def _drain(stream, kill, head_cap: int = 32_000, tail_cap: int = 8_000) -> tuple[bytes, bytes, bool]:
-    """Read a pipe to the end but only keep the start and end, so a script that prints forever can't eat RAM.
-    Yields to the event loop every chunk (otherwise a flood starves the timeout) and kills the script once it
-    has printed PY_MAX_OUTPUT bytes."""
     head, tail, cut, total = bytearray(), b"", False, 0
     while True:
         chunk = await stream.read(8192)
@@ -2349,11 +2290,6 @@ async def _drain(stream, kill, head_cap: int = 32_000, tail_cap: int = 8_000) ->
     required=["code"],
 )
 async def run_python(ctx: Ctx, code: str):
-    """NOT a real sandbox. The child (sandbox_runner.py) runs with an empty environment, a temp working dir, a 20s
-    wall clock timeout, CPU / memory / file-size limits and an audit-hook policy that blocks network access,
-    spawning processes, ctypes, and reading or writing files outside its working folder. That raises the bar a lot
-    but a determined attacker may still get around a python-level policy, so don't run Yuki on a box that holds
-    anything you can't afford to lose. For real isolation run the bot in a container with nothing valuable in it."""
     if not ctx.python_ok:
         return "running python is turned off"
     code = str(code)[:8000]

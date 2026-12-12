@@ -1,4 +1,3 @@
-"""Structured Groq API error classification and safe diagnostic formatting."""
 from __future__ import annotations
 
 import re
@@ -11,7 +10,6 @@ _MODEL_PERMISSION_CODES = {
 
 
 def details(exc) -> dict[str, str | None]:
-    """Extract the provider's structured error fields without assuming a status code."""
     body = getattr(exc, "body", None)
     if not isinstance(body, dict):
         response = getattr(exc, "response", None)
@@ -46,7 +44,6 @@ def is_model_permission_error(exc) -> bool:
 
 
 def safe_message(exc, limit: int = 220) -> str:
-    """Return a short diagnostic message with credential-like values redacted."""
     message = details(exc)["message"] or ""
     message = re.sub(r"gsk_[A-Za-z0-9_-]+", "gsk_[REDACTED]", message)
     message = re.sub(r"(?i)\bBearer\s+\S+", "Bearer [REDACTED]", message)

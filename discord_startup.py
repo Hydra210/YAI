@@ -1,4 +1,3 @@
-"""Resilient Discord startup with conservative, server-directed retry delays."""
 from __future__ import annotations
 
 import asyncio
@@ -57,7 +56,6 @@ def _retry_after_from_exception(exc):
 
 
 def retry_delay(exc, attempt: int) -> float:
-    """Use Discord's explicit delay when available; otherwise use capped backoff."""
     if getattr(exc, "status", None) == 429:
         explicit = _retry_after_from_exception(exc)
         if explicit is not None:
@@ -67,7 +65,6 @@ def retry_delay(exc, attempt: int) -> float:
 
 
 def is_permanent_auth_failure(exc) -> bool:
-    """401/403 JSON responses usually mean a bad token or revoked application access."""
     status = getattr(exc, "status", None)
     if status not in (401, 403):
         return False
@@ -82,7 +79,6 @@ def is_permanent_auth_failure(exc) -> bool:
 
 
 async def run(client, token: str, diagnostics, logger: logging.Logger):
-    """Keep the host process alive while Discord is temporarily unavailable."""
     attempt = 0
     while True:
         diagnostics.record_startup_attempt()

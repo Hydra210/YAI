@@ -12,19 +12,6 @@ logging.basicConfig(level=logging.INFO)
 _HERE = os.path.dirname(os.path.abspath(__file__))
 
 
-async def _send(send, status, body: bytes, content_type: str):
-    await send(
-        {
-            "type": "http.response.start",
-            "status": status,
-            "headers": [(b"content-type", content_type.encode()), (b"cache-control", b"no-store")],
-        }
-    )
-    await send({"type": "http.response.body", "body": body})
-
-
-async def _key_report(fresh: bool):
-    """Run the key check on the bot's own event loop (its Groq clients belong to that loop). None = the bot isn't up yet."""
     b = sys.modules.get("bot")
     loop = getattr(getattr(b, "client", None), "loop", None)
     if not isinstance(loop, asyncio.AbstractEventLoop) or not loop.is_running():

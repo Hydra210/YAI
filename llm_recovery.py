@@ -1,4 +1,3 @@
-"""Pure helpers for malformed or rejected model tool calls."""
 from __future__ import annotations
 import json
 import re
@@ -112,7 +111,6 @@ def failed_generation(exc) -> str:
     return ""
 
 def failed_tool_call(exc) -> tuple[str, dict] | None:
-    """Recover a direct skill call rejected by Groq so the app can route it through yuki_tool."""
     raw = failed_generation(exc).strip()
     if not raw:
         return None

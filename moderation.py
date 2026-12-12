@@ -1,14 +1,3 @@
-"""Server rules, roles and light auto-moderation for Yuki.
-
-How it works, and where the AI is (and isn't) used:
-  - Reading the rules and roles: plain code finds the rules channel, reads it, and lists the roles. The AI is used once per
-    rules change to turn the text into a numbered list and tag which rules are checkable by code (see CATEGORIES).
-  - Watching chat: plain code only (regex and counters, zero tokens). Nothing is sent to the AI unless a rule was
-    actually broken.
-  - When a rule is broken: code picks the rule and the staff ping; the AI only words the short in-character reminder.
-  - Everything learned is kept in "fast memory" (Postgres, mirrored in RAM at startup) and put straight into Yuki's prompt,
-    so he just knows the rules and who is staff without looking anything up.
-"""
 
 from __future__ import annotations
 
@@ -176,15 +165,12 @@ def clean_word(raw: str) -> str | None:
 
 
 def _fold(text: str) -> str:
-    """lowercase, no accents, no zero-width junk. Deliberately no leetspeak translation (the patterns handle that)."""
     t = unicodedata.normalize("NFKD", (text or "")[:1000].lower())
     return _ZERO_WIDTH.sub("", "".join(c for c in t if not unicodedata.combining(c)))
 
 
 @functools.lru_cache(maxsize=256)
 def word_regex(words: tuple, loose: bool = False):
-    """One compiled pattern for a list of words. Repeated letters (shiiit) and simple number swaps (sh1t) match.
-    loose=True also lets one stray character sit between letters (s.h.i.t), for words of 4+ letters."""
     parts = []
     for w in words:
         letters = sum(c.isalnum() for c in w)
@@ -207,7 +193,6 @@ def word_regex(words: tuple, loose: bool = False):
 
 
 def msg_text(m) -> str:
-    """Message text including embeds (rules are very often posted as embeds)."""
     parts = []
     if m.clean_content:
         parts.append(m.clean_content)
@@ -238,7 +223,6 @@ def parse_json(raw: str):
 
 class Mod:
     def __init__(self, client: discord.Client, mem, llm, run):
-        """llm(messages, temperature=, max_tokens=) -> str ; run(fn, *args) -> awaitable (to_thread)."""
         self.client, self.mem, self.llm, self.run = client, mem, llm, run
         self._flood: dict[tuple, deque] = defaultdict(lambda: deque(maxlen=10))
         self._cool_user: dict[tuple, float] = {}
@@ -271,14 +255,12 @@ class Mod:
         }
 
     def _slur(self, gid: int, text: str) -> bool:
-        """Slur check with this server's low-level slur exceptions taken out of the text first."""
         allowed = self.words(gid)["slur_allow"]
         if allowed:
             return has_slur(word_regex(tuple(allowed), False).sub(" ", _fold(text)))
         return has_slur(text)
 
     def _directed_exempt_slur(self, message: discord.Message, gid: int, text: str) -> bool:
-        """An allowed slur is fine in banter, but not pointed at a person (setting: directed_slurs). Aimed at Yuki doesn't count."""
         if not self.words(gid)["slur_allow"] or not self.settings(gid)["directed_slurs"] or not has_slur(text):
             return False
         ids, to_bot = self._targets(message)
@@ -287,7 +269,6 @@ class Mod:
         return bool(ids) or bool(_SECOND_PERSON.search(_fold(text)))
 
     def _profane(self, gid: int, text: str) -> bool:
-        """Swearing check with this server's word lists. Exceptions only ever relax the built-in swear list (never slurs)."""
         w = self.words(gid)
         low = _fold(text)
         block_re = word_regex(tuple(w["block"]), True)
@@ -311,8 +292,6 @@ class Mod:
         return re.sub(r"[^a-z0-9]+", " ", (t or "").lower()).strip()
 
     def _is_skipped(self, rule: dict, entries: list) -> bool:
-        """Is this rule on the staff's 'don't enforce' list? Matched by wording (rule numbers shift when rules are re-read),
-        or by same number plus mostly the same wording (the ai rephrases a little when it re-reads the channel)."""
         t = self._norm_rule(rule.get("text", ""))
         for e in entries:
             et = self._norm_rule(e.get("text", ""))
@@ -321,12 +300,10 @@ class Mod:
         return False
 
     def rule_annotations(self, gid: int) -> list:
-        """Staff-authored corrections kept separately so a source refresh cannot erase them."""
         value = self.mem.fast_get(gid, "rule_annotations") or []
         return [entry for entry in value if isinstance(entry, dict)] if isinstance(value, list) else []
 
     def rule_annotation_matches(self, rule: dict, annotation: dict) -> bool:
-        """Match corrections conservatively: exact wording, or a near-identical same-number rule."""
         if not isinstance(rule, dict) or not isinstance(annotation, dict):
             return False
         rule_text, saved_text = rule.get("text"), annotation.get("text")
@@ -342,7 +319,6 @@ class Mod:
         )
 
     def effective_rules(self, gid: int, rules: list | None = None) -> list:
-        """Overlay matched staff notes on parsed rules, preserving original source wording for exemptions."""
         source = self.rules(gid) if rules is None else rules
         annotations = self.rule_annotations(gid)
         matched = set()
@@ -379,7 +355,6 @@ class Mod:
                 if rule.get("category") == category and entries and self._is_skipped(source, entries)]
 
     def exempt_channels(self, gid: int) -> list:
-        """Channel / category ids where Yuki never moderates (RAM only)."""
         out = []
         for x in self.mem.fast_get(gid, "exempt_channels") or []:
             try:
@@ -389,8 +364,6 @@ class Mod:
         return out
 
     def channel_exempt(self, channel, gid: int) -> bool:
-        """True if this channel is on the no-moderation list. Also true for a thread inside an exempt channel
-        (or forum), and for any channel inside an exempt category."""
         ids = set(self.exempt_channels(gid))
         if not ids or channel is None:
             return False
@@ -405,13 +378,10 @@ class Mod:
         return bool(ids & {c for c in check if c})
 
     def has_exemptions(self, gid: int) -> bool:
-        """Has staff exempted any rule or word (excluded rules, allowed swears, allowed slurs, custom word mode)?"""
         w = self.words(gid)
         return bool(self.skipped_entries(gid) or w["allow"] or w["slur_allow"] or w["mode"] == "custom")
 
     def enforced(self, gid: int) -> dict:
-        """category -> rule to quote. Categories some rule of this server covers (minus rules the staff told him to skip),
-        plus slurs and bullying even if no rule was tagged (cites the closest rule, or a generic 'no slurs or hate speech')."""
         out, covered = {}, set()
         rules = [r for r in self.rules(gid) if isinstance(r, dict)]
         effective = self.effective_rules(gid, rules)
@@ -450,7 +420,6 @@ class Mod:
         return m
 
     def tier_of(self, member) -> tuple[str, str]:
-        """(tier, top role name) for a server member, from the roles Yuki already read. ('' , '') = regular member."""
         guild = getattr(member, "guild", None)
         roles = getattr(member, "roles", None)
         if guild is None or roles is None:
@@ -489,7 +458,6 @@ class Mod:
         return ""
 
     async def refresh_roles(self, guild: discord.Guild) -> str:
-        """Read every role, work out who is staff / high role, and keep it in fast memory."""
         roles = [r for r in guild.roles if not r.is_default() and not r.managed]
         base = {r.id: self._role_tier(r, None) for r in roles}  # admin / mod by permissions or name
         rest = sorted((r for r in roles if not base[r.id]), key=lambda r: r.position)
@@ -516,7 +484,6 @@ class Mod:
 
 
     def staff_ping(self, guild: discord.Guild):
-        """(text, allowed role objects, allowed user objects). Prefers a pingable staff role, falls back to the owner."""
         me = guild.me
         can_all = bool(me and me.guild_permissions.mention_everyone)
         override = (self.mem.fast_get(guild.id, "staff_role_override") or None)
@@ -557,7 +524,6 @@ class Mod:
                     and me.view_channel and me.read_message_history)
 
     def find_rules_channel(self, guild: discord.Guild):
-        """Only channels everyone can see, since what's learned is shown to the whole server."""
         chans = [c for c in guild.text_channels if self._public_readable(c, guild)]
         rc = getattr(guild, "rules_channel", None)
         if rc is not None and rc in chans:
@@ -622,7 +588,6 @@ class Mod:
         return out
 
     async def refresh_rules(self, guild: discord.Guild, force: bool = False) -> str:
-        """Find the rules channel, read it, and keep the parsed rules in fast memory. Returns a status line."""
         ch = self.find_rules_channel(guild)
         now = int(time.time())
         if ch is None:
@@ -633,7 +598,6 @@ class Mod:
         except discord.HTTPException as e:
             return f"found #{ch.name} but discord wouldn't let me read it ({e.status})"
         def trusted(m) -> bool:
-            """Only staff, bots and webhooks can write the rules. A regular member's message in there is ignored."""
             a = m.author
             if getattr(m, "webhook_id", None) or getattr(a, "bot", False) or a.id == getattr(guild, "owner_id", 0):
                 return True
@@ -665,7 +629,6 @@ class Mod:
         return f"read {len(parsed)} rules from #{ch.name}; auto-checking: {', '.join(cats) or 'nothing (no checkable rules)'}"
 
     def on_channel_activity(self, gid: int | None, channel_id: int):
-        """A message was posted or edited in the rules channel: re-read the rules soon."""
         if not gid:
             return
         meta = self.mem.fast_get(gid, "rules_meta") or {}
@@ -678,7 +641,6 @@ class Mod:
 
 
     def fast_block(self, gid: int) -> str:
-        """What Yuki already knows about this server, put in every prompt (RAM only, no lookups)."""
         f = self.mem.fast.get(gid)
         if not f:
             return ""
@@ -729,7 +691,6 @@ class Mod:
 
 
     def _targets(self, message: discord.Message):
-        """(ids of the members this message is aimed at, whether it's aimed at Yuki himself)."""
         me = self.client.user
         author_id = message.author.id
         ids = [m.id for m in message.mentions if not getattr(m, "bot", False) and m.id != author_id]
@@ -747,7 +708,6 @@ class Mod:
         return ids, to_bot
 
     def _harassment(self, message: discord.Message, text: str) -> bool:
-        """Is this bullying? Scored by textcheck, then turned up when the same person keeps doing it. Plain code."""
         ids, to_bot = self._targets(message)
         if to_bot:  # insulting Yuki himself isn't moderated (he roasts back)
             return False
@@ -770,7 +730,6 @@ class Mod:
         return True
 
     def detect(self, message: discord.Message):
-        """Which enforced rule category this message breaks, or None. Plain code: no AI, no database."""
         guild = message.guild
         if guild is None or getattr(message.author, "roles", None) is None:  # not a server member (webhook etc)
             return None
@@ -960,7 +919,6 @@ class Mod:
 
 
     async def loop(self):
-        """Keeps rules and roles fresh. Rules are re-read at random times (every 4-10h), or soon after the rules channel changes."""
         await self.client.wait_until_ready()
         for g in self.client.guilds:  # stagger first pass so a bot in many servers doesn't burst the rate limit
             self.schedule(g.id, soon=True)
@@ -986,7 +944,6 @@ class Mod:
 
 
     def can_admin(self, i: discord.Interaction) -> bool:
-        """Server owner, an Administrator, or the bot's own owner. Only these can change who has access."""
         if i.guild is None:
             return False
         if self.is_bot_owner(i.user.id) or i.user.id == getattr(i.guild, "owner_id", 0):
@@ -995,8 +952,6 @@ class Mod:
         return bool(p and p.administrator)
 
     def can_manage(self, i: discord.Interaction) -> bool:
-        """Who may use the /mod commands. The server owner (and the bot's owner) always can. Anyone the staff added by
-        user or role can. Everybody else needs the server's level: Manage Server (default), Administrator, or owner-only."""
         if i.guild is None:
             return False
         if self.is_bot_owner(i.user.id) or i.user.id == getattr(i.guild, "owner_id", 0):

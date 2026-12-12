@@ -186,7 +186,6 @@ def _reload_runtime_settings() -> None:
 
 
 async def start_web_server():
-    """Tiny HTTP server so Render sees an open port (and so a pinger can keep us awake)."""
 
     async def health(_request):
         return web.Response(text="yuki is awake. barely.")
@@ -260,8 +259,6 @@ async def start_web_server():
         return request.headers.get("X-Keys-Token") or request.query.get("token") or ""
 
     def keys_allowed(request) -> bool:
-        """Viewing needs KEYS_PAGE_TOKEN too. Every check is a real Groq request and the page shows the last 4 characters
-        of each key, so it must never be open to the whole internet."""
         return keys_can_edit(request_token(request))
 
     async def keys_page(_request):
@@ -405,12 +402,10 @@ log.info("loaded %d independent Groq organization pool(s); %d reserved coordinat
 
 
 def key_tag(i: int) -> str:
-    """Use only the key's current list position in logs; never reveal key fragments."""
     return f"groq key #{i + 1}"
 
     
 def _groq_pool_indices(pool_role: str = "worker") -> list[int]:
-    """Return worker or coordinator account indices without exposing credentials."""
     total = len(GROQ_KEYS)
     reserved = min(GROQ_ORCHESTRATOR_KEY_COUNT, max(0, total - 1))
     split = reserved
@@ -422,7 +417,6 @@ def _groq_pool_indices(pool_role: str = "worker") -> list[int]:
 
 
 async def _groq_create(i: int, *, model, messages, temperature=1.0, max_completion_tokens=1024, extra_body=None, reserved=False, **kwargs):
-    """Call one selected Groq organization through provider telemetry."""
     key = GROQ_KEYS[i]
     label = key_tag(i)
     estimate = _estimate_groq_tokens(messages, kwargs.get("tools"), max_completion_tokens)
@@ -633,7 +627,6 @@ _key_cache_lock = asyncio.Lock()
 
 
 async def check_key(i: int, client=None, *, key: str | None = None, source: str | None = None, force: bool = False) -> dict:
-    """Probe a key only when its runtime state permits it."""
     started = time.time()
     key = GROQ_KEYS[i] if key is None else key
     source = KEY_SOURCES[i] if source is None else source
@@ -693,7 +686,6 @@ _edit_fails: list = []  # times of wrong-token attempts, to slow down guessing
 
 
 def keys_can_edit(token: str) -> bool:
-    """Adding / removing keys needs KEYS_PAGE_TOKEN to be set AND to match. With no token set, editing is off."""
     if not KEYS_PAGE_TOKEN:
         return False
     now = time.time()
@@ -715,7 +707,6 @@ async def add_key(raw: str) -> tuple[int, dict]:
 
 
 async def _add_key(raw: str) -> tuple[int, dict]:
-    """Add a Groq key from the /keys page. It's tested first, then saved in Postgres and used right away."""
     k = (raw or "").strip()
     if not KEY_FORMAT.match(k) or not k.startswith("gsk_"):
         return 400, {"error": "that doesn't look like a groq key (they start with gsk_)"}
@@ -764,7 +755,6 @@ async def remove_key(n, last4) -> tuple[int, dict]:
 
 
 async def _remove_key(n, last4) -> tuple[int, dict]:
-    """Remove a key that was added on the page. Keys from environment variables can only be removed in Render."""
     try:
         idx = int(n) - 1
     except (TypeError, ValueError):
@@ -1014,7 +1004,6 @@ LONG_REPLY_MIN_CHARS = int(os.getenv("LONG_REPLY_MIN_CHARS", "400"))  # a server
 LONG_REPLY_COOLDOWN = float(os.getenv("LONG_REPLY_COOLDOWN_SECONDS", "30"))  # after a long reply, that person only gets short ones for this many seconds
 _long_reply_at: dict[int, float] = {}
 def shorten_reply(text: str, limit: int) -> str:
-    """Cut a reply to under `limit` characters, at the end of a sentence if possible, otherwise at a word."""
     if len(text) <= limit:
         return text
     cut = text[:limit]
@@ -1030,7 +1019,6 @@ TYPING_MAX_SECONDS = float(os.getenv("TYPING_MAX_SECONDS", "8"))
 
 
 async def typing_pause(length: int, started: float) -> None:
-    """Keep the typing bubble up for as long as a reply this size would take to type (counting the time already spent thinking)."""
     target = min(TYPING_MAX_SECONDS, max(0.8, length / TYPING_CPS))
     left = target - (time.monotonic() - started)
     if left > 0:
@@ -1043,7 +1031,6 @@ STATS = {"started": time.time(), "last_reply": 0.0, "replies": 0, "errors": 0, "
 
 
 def _trim_messages_for_groq(messages, max_chars=15000):
-    """Compatibility wrapper for provider-side 413 recovery."""
     compacted, _ = groq_compaction.compact_messages(
         messages, budget=max(1, int(max_chars / 3.2)), output_tokens=0
     )
@@ -1062,7 +1049,6 @@ def _compact_groq_request(messages, tools, output_tokens, budget):
 
 
 def _groq_payload_metrics(value) -> tuple[int, int]:
-    """Count text payload without treating base64 image bytes as thousands of text tokens."""
     if isinstance(value, dict):
         if value.get("type") == "image_url":
             return 0, 1
@@ -1087,7 +1073,6 @@ def _groq_payload_metrics(value) -> tuple[int, int]:
 
 
 def _estimate_groq_tokens(messages, tools=None, max_tokens=0) -> int:
-    """Estimate text, tool schemas, image tokens, and reserved output tokens."""
     chars, images = _groq_payload_metrics({"messages": messages, "tools": tools or []})
     return max(1, int(chars / 3.2) + images * 1200 + max(0, int(max_tokens)))
 
@@ -1318,7 +1303,6 @@ OUTAGE_PROBE_INTERVAL = max(60, int(os.getenv("OUTAGE_PROBE_INTERVAL_SECONDS", "
 
 
 def mark_talked() -> None:
-    """Call whenever someone actually talks to yuki. Keeps him online."""
     presence["last_talked"] = time.time()
 
 
@@ -1405,7 +1389,6 @@ async def presence_loop():
 
 
 async def enter_maintenance(reason: str):
-    """Publish the outage state and force the bot into DND."""
     changed = diagnostics.set_service_outage(True, reason)
     if changed:
         log.critical("Yuki entered maintenance mode after repeated reply failures: %s", reason)
@@ -1420,13 +1403,11 @@ async def enter_maintenance(reason: str):
 
 
 def note_reply_failure(reason: str):
-    """Trip maintenance mode only after several consecutive full-reply failures."""
     if diagnostics.record_reply_failure(reason, threshold=OUTAGE_FAILURE_THRESHOLD):
         spawn(enter_maintenance(reason))
 
 
 async def outage_recovery_loop():
-    """Probe the reply provider periodically and restore normal presence after recovery."""
     await client.wait_until_ready()
     while not client.is_closed():
         await asyncio.sleep(OUTAGE_PROBE_INTERVAL)
@@ -1457,7 +1438,6 @@ async def outage_recovery_loop():
 
 
 async def vision_describe(jpeg: bytes, prompt: str) -> str:
-    """Lets skills.look_at_image see a picture. One call to a vision model, same key rotation as everything else."""
     url = "data:image/jpeg;base64," + base64.b64encode(jpeg).decode()
     msg = await llm_message(
         [{"role": "user", "content": [{"type": "text", "text": prompt}, {"type": "image_url", "image_url": {"url": url}}]}],
@@ -1501,8 +1481,6 @@ FILE_OUTPUT_INTENT = re.compile(
 
 
 def forced_skill(text: str, sctx) -> str | None:
-    """When the request is clearly 'caption this' or 'rate this pic', make the model actually call that tool.
-    Without this he sometimes just says 'done' and never calls it."""
     if sctx is None:
         return None
     if MEME_INTENT.search(text or ""):
@@ -1624,7 +1602,6 @@ def _should_auto_research(user_text: str) -> bool:
 
 
 async def chat(messages, tools, sctx, force: str | None = None) -> str:
-    """One reply. A failed tool call should not take the whole reply down."""
     if not tools:
         msg = await _round_request(messages, [], "auto", None, 0.0)
         if getattr(msg, "tool_calls", None) and not (msg.content or "").strip():
@@ -1827,7 +1804,6 @@ def fmt_date(ts: int) -> str:
 
 
 def gather(scope, channel_key, msg_id, user_id, text, mentioned_ids, allow=None):
-    """Collect recent chat + everything Yuki knows that's relevant. Runs in a worker thread."""
     recent = [r for r in mem.recent(channel_key, RECENT_LIMIT + 1) if r["id"] != msg_id][-RECENT_LIMIT:]
     # Keep only the current uninterrupted conversation. Old messages remain searchable in long-term memory,
     # but must not silently become active context after a long pause.
@@ -1906,8 +1882,6 @@ MAX_PINGS = 3
 
 
 def link_mentions(scope: int, text: str, known: dict, limit: int = MAX_PINGS):
-    """Turn @name in Yuki's reply into real <@id> pings using people he already knows.
-    Returns (text, words that still need a live lookup). Runs in a worker thread (database)."""
     pinged, unresolved = set(), []
     # 1) people from the current chat, longest names first (handles display names with spaces)
     for name, uid in sorted(known.items(), key=lambda kv: -len(kv[0])):
@@ -1939,8 +1913,6 @@ def link_mentions(scope: int, text: str, known: dict, limit: int = MAX_PINGS):
 
 
 async def resolve_live(guild, text: str, words: list, room: int) -> str:
-    """Ask Discord itself who starts with that name. Works for people who never spoke, and needs no privileged intent
-    (members are searched by username / nickname prefix)."""
     for word in words[: max(room, 0)]:
         try:
             found = await asyncio.wait_for(guild.query_members(query=word[:32], limit=5), timeout=4)
@@ -1959,7 +1931,6 @@ async def resolve_live(guild, text: str, words: list, room: int) -> str:
 
 
 def rival_context(scope: int, rid: int, allow) -> dict:
-    """What Yuki knows about his rival: notes, how he types, and real examples of his messages. Worker thread."""
     p = mem.get_profile(scope, rid) or {}
     msgs = [m for m in mem.user_messages(scope, rid, 16) if allow is None or m["channel_id"] in allow][:8]
     return {
@@ -2007,7 +1978,6 @@ def persona_block(name: str, directives: list) -> str:
 
 
 def creator_note(user_id: int, author_name: str, recent, sctx) -> str:
-    """Tells Yuki when Patrick (OWNER_ID, checked by account id, never by what someone claims) is the speaker or is in the chat."""
     if is_owner(user_id):
         return (f"\n\n(note from the bot's code, it checked the real account: {author_name} IS Patrick, the person who made you. "
                 "you know him, he built you.)"
@@ -2027,7 +1997,6 @@ def creator_note(user_id: int, author_name: str, recent, sctx) -> str:
 
 
 def asks_about_latest_update(message: str) -> bool:
-    """Recognize direct questions about Yuki's newest release."""
     q = (message or "").lower().replace("’", "'").strip()
     phrases = (
         "what's new", "whats new", "what is new",
@@ -2041,7 +2010,6 @@ def asks_about_latest_update(message: str) -> bool:
     return any(phrase in q for phrase in phrases)
 
 async def ask_yuki(scope, channel_key, msg_id, user_id, author_name, text, mentioned_ids, sctx=None, unprompted=False):
-    """Returns (reply_text, files). `sctx` carries who/where so skills can do real lookups."""
     text = (text or "")[:1500]
     # Version questions are deterministic; don't spend an LLM request answering a number.
     if not unprompted and re.search(r"\b(?:what|which)\s+version\b.{0,35}\b(?:you|yuki|your|are|on)\b|\bwhat version\??$", text, re.I):
@@ -2487,7 +2455,6 @@ def scope_of(message: discord.Message) -> int:
 
 
 def mood_changes_for_message(message: discord.Message) -> dict:
-    """Small deterministic mood nudges from chat; the model never decides permissions or controls."""
     text = (message.content or "").lower()
     if not text.strip():
         return {}
@@ -2610,7 +2577,6 @@ def to_discord_files(files) -> list:
 
 
 def guard_reply_lines(text: str) -> str:
-    """Stop newline flooding while leaving normal paragraphs and short lists alone."""
     lines = [line.strip() for line in (text or "").splitlines() if line.strip()]
     if len(lines) < MIN_REPLY_LINES:
         return text
@@ -2625,7 +2591,6 @@ def guard_reply_lines(text: str) -> str:
 
 
 def split_reply(text: str, limit: int = 1900) -> list:
-    """Cut a long reply into discord-sized pieces, preferring line / word boundaries."""
     text = text.strip() or "..."
     parts = []
     while len(text) > limit:
@@ -2701,7 +2666,6 @@ async def send_reply(message: discord.Message, reply: str, files) -> discord.Mes
 
 
 async def delete_quietly(channel_id: int, message_id: int) -> None:
-    """Delete one of Yuki's own messages by id. Works in servers and DMs, cached or not, and never raises."""
     try:
         await client.get_partial_messageable(channel_id).get_partial_message(message_id).delete()
     except discord.NotFound:
@@ -2711,8 +2675,6 @@ async def delete_quietly(channel_id: int, message_id: int) -> None:
 
 
 async def judge_edit(original: str, edited: str, answer: str) -> bool:
-    """Ask the model: is this edit a trick (True) or harmless (False)? Any error or unclear answer counts as a trick,
-    because keeping a bad answer up is worse than deleting a good one."""
     try:
         raw = await llm(
             [
@@ -2738,8 +2700,6 @@ async def judge_edit(original: str, edited: str, answer: str) -> bool:
 
 
 async def catch_edit_trick(channel_id: int, message_id: int, guild_id: int | None, content: str) -> None:
-    """A message Yuki answered was edited. Code checks first (instant), then the model judges. If it's a trick:
-    his answer(s) are deleted at once and he replies to the edited message with a callout. Harmless edits: he says nothing."""
     entry = editguard.on_edit(message_id, content)
     if entry is None:
         return
@@ -2883,7 +2843,6 @@ async def _reply(message: discord.Message, roast: bool = False):
 
 
 async def handle_reply(message: discord.Message, roast: bool = False):
-    """One reply, fully isolated: its own task, a hard timeout, and it can never take other chats down with it."""
     if pilot_control.is_active():
         return
     if not channel_policy.conversation_allowed(mem, message.guild, message.channel):
@@ -2943,7 +2902,6 @@ _roast_last: dict[int, float] = {}
 
 
 def maybe_roast(message: discord.Message) -> None:
-    """Now and then Yuki butts in on a message from his rival that wasn't aimed at him. Code decides, the AI only words it."""
     if pilot_control.is_active():
         return
     if (message.guild is None or not channel_policy.conversation_allowed(mem, message.guild, message.channel)
@@ -2969,7 +2927,6 @@ _DUMB = re.compile(r"\b(ratio|cringe|L\b|skill issue|imagine|bro really|cope|mal
 
 
 def rule_reaction(text: str) -> str | None:
-    """Zero-token reaction picker: keyword rules, otherwise a small chance of a generic one."""
     if _DUMB.search(text):
         return random.choice(["💀", "🤡", "🗿"])
     if _LAUGH.search(text):
@@ -3022,7 +2979,6 @@ async def react_to(message: discord.Message) -> None:
 
 
 def maybe_react(message: discord.Message) -> None:
-    """Now and then he reacts to a message that wasn't for him. Code decides when, the model (or keyword rules) picks the emoji."""
     if (pilot_control.is_active() or REACT_CHANCE <= 0 or message.guild is None or message.author.id in mem.optouts
             or not channel_policy.conversation_allowed(mem, message.guild, message.channel)):
         return

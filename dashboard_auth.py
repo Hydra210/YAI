@@ -1,19 +1,3 @@
-"""Discord OAuth2 and HTTP routes for the Yuki dashboard.
-
-Call setup_dashboard(app, context) before starting the aiohttp application. The
-context is the bot module and must expose client and mod. The companion
-``dashboard_settings`` module supplies get_settings, update_settings and refresh.
-
-Configuration: DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET and an exact absolute
-DISCORD_REDIRECT_URI ending in /dashboard/callback. HTTPS is mandatory except
-for localhost/loopback development. Sessions and OAuth state are in-memory,
-per-process and deliberately do not survive a restart. No signing secret is
-needed: cookies are opaque random keys, with all data retained server-side.
-Run only one instance or arrange sticky routing; a durable shared session store
-would be needed for multi-instance operation. The reverse proxy must preserve
-HTTPS externally, and HTTP access logs must not record OAuth callback query
-strings (e.g. use aiohttp AppRunner(access_log=None)).
-"""
 
 from __future__ import annotations
 
@@ -56,11 +40,6 @@ _HASH_RE = re.compile(r"^[A-Za-z0-9_]{1,128}$")
 
 
 class _CallbackLogFilter(logging.Filter):
-    """Suppress default aiohttp access lines that could contain an OAuth code.
-
-    This cannot control custom loggers, proxies, CDNs, or tracing middleware;
-    those must be configured separately to omit callback query strings.
-    """
     def filter(self, record):
         try:
             return "/dashboard/callback" not in record.getMessage()
@@ -81,7 +60,6 @@ class _Forbidden(Exception):
 
 
 def _origin(url):
-    """Normalize an origin; return None for malformed/non-HTTP URLs."""
     try:
         p = urlsplit(url)
         if (p.scheme not in ("http", "https") or not p.hostname or p.username is not None
@@ -147,12 +125,6 @@ def _guild_info(guild):
 
 
 class _MemberView:
-    """Member proxy with roles and guild permissions based on fresh REST data.
-
-    discord.py's fetch_member does not refresh its cached Guild's roles. Its
-    normal Member.roles and guild_permissions would consequently still use
-    stale role objects. Preserve the rest of the Member interface by proxying.
-    """
     def __init__(self, member, roles, permissions):
         self._member = member
         self.roles = roles
@@ -163,12 +135,6 @@ class _MemberView:
 
 
 class _ChannelView:
-    """Small channel facade built from raw REST data, including future channel types.
-
-    discord.py raises InvalidData when Discord adds a channel type it does not
-    yet know. Authorization must not fail just because one unrelated channel
-    has a newer type; its permission overwrites still need to be evaluated.
-    """
     def __init__(self, data):
         self.id = int(data["id"])
         self.name = str(data.get("name") or "")
@@ -193,7 +159,6 @@ class _ChannelView:
 
 
 class _GuildView:
-    """Guild facade with REST-fresh roles and channel permission overwrites."""
     def __init__(self, guild, roles, channels):
         self._guild = guild
         self.roles = roles
@@ -280,7 +245,6 @@ class _Dashboard:
             raise _Forbidden()
 
     async def _discord(self, method, endpoint, **kwargs):
-        """Call fixed Discord OAuth endpoints and respect rate-limit cooldowns."""
         route_key = (method.upper(), endpoint)
         for attempt in range(2):
             request_started = time.monotonic()
@@ -447,7 +411,6 @@ class _Dashboard:
             return False
 
     async def _application_install_counts(self):
-        """Read Discord's aggregate install estimates from the current application."""
         http = getattr(self.context.client, "http", None)
         request = getattr(http, "request", None)
         if not callable(request):
@@ -474,7 +437,6 @@ class _Dashboard:
         return counts
 
     async def _authorized(self, gid, user_id, oauth_guild):
-        """Fetch live membership, roles and channel overwrites for settings access."""
         if not self._ready():
             raise _Unavailable()
         client = self.context.client
@@ -677,7 +639,6 @@ class _Dashboard:
         return response
 
     async def bot_profile(self, _request):
-        """Expose only Yuki's public Discord avatar for the sign-in backdrop."""
         user = getattr(self.context.client, "user", None)
         avatar = getattr(user, "display_avatar", None)
         url = str(getattr(avatar, "url", "") or "")
@@ -703,7 +664,6 @@ class _Dashboard:
                                   "oauth_configured": True})
 
     async def _bot_guild_inventory(self):
-        """Fetch the complete bot-side guild list from Discord, not just gateway cache."""
         client = self.context.client
         fetch_guilds = getattr(client, "fetch_guilds", None)
         if not callable(fetch_guilds):
@@ -725,7 +685,6 @@ class _Dashboard:
         return guilds
 
     async def statistics(self, request):
-        """Return the bot-wide guild inventory; cache the read-only overview for 15 minutes."""
         token, session = self._session(request)
         await self._identity(token, session)
         if not self._ready():
@@ -744,7 +703,6 @@ class _Dashboard:
         return web.json_response(payload)
 
     async def live_ops(self, request):
-        """Creator-only, read-only operational telemetry. Never expose prompts or credentials."""
         token, session = self._session(request)
         user = await self._identity(token, session)
         owner_id = int(getattr(self.context, "OWNER_ID", 0) or 0)
@@ -980,7 +938,6 @@ async def _security(request, handler):
 
 
 def setup_dashboard(app, context):
-    """Register dashboard routes on an aiohttp Application, before startup."""
     dashboard = _Dashboard(context)
     access_logger = logging.getLogger("aiohttp.access")
     if not any(isinstance(f, _CallbackLogFilter) for f in access_logger.filters):

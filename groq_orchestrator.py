@@ -1,10 +1,3 @@
-"""Dedicated coordinator + parallel worker orchestration for Groq.
-
-The coordinator plans bounded, independent subtasks and synthesizes their results.
-Workers never see the planner's private scratchpad; they receive only their assigned
-instruction plus only the relevant source excerpts. Tool-bearing and multimodal
-requests stay on the normal single-call path.
-"""
 from __future__ import annotations
 
 import asyncio
@@ -56,7 +49,6 @@ def should_orchestrate(messages, tools=None) -> bool:
     return bullets >= 3 or bool(explicit and len(latest) >= MIN_TASK_CHARS)
 
 def _conversation_excerpt(messages, limit=14000) -> str:
-    """Keep the newest user request intact; spend leftover room on recent context."""
     latest_index = max(
         (i for i, message in enumerate(messages)
          if isinstance(message, dict) and message.get("role") == "user"),
@@ -118,7 +110,6 @@ async def run_distributed(
     call_model: Callable[..., Awaitable[object]],
     max_tasks: int = MAX_TASKS,
 ):
-    """Return a message-like object on success, or None to use normal inference."""
     max_tasks = max(2, min(MAX_TASKS, int(max_tasks)))
     context = _conversation_excerpt(messages)
     if not context:

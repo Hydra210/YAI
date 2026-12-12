@@ -1,4 +1,3 @@
-"""No external Discord calls: exercise the actual aiohttp routes with fakes."""
 import asyncio
 import json
 import logging

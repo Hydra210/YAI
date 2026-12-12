@@ -1,14 +1,6 @@
-"""Guild channel exclusion policy for Yuki's conversational outputs.
-
-The dashboard stores excluded Discord channel/category IDs in the existing
-``yuki_talk_channels`` fact for backward compatibility. Missing, empty, or
-wholly malformed values leave conversation enabled everywhere.
-"""
 from __future__ import annotations
 
 
-def _snowflake(value) -> int | None:
-    """Normalize a Discord ID without trusting malformed persisted values."""
     if isinstance(value, bool):
         return None
     if isinstance(value, int):
@@ -24,59 +16,8 @@ def _snowflake(value) -> int | None:
     return None
 
 
-def _get(obj, name):
-    try:
-        return getattr(obj, name, None)
-    except Exception:
-        return None
-
-
-def _channel_ids(guild, channel) -> set[int]:
-    """Collect IDs identifying this channel, its category and thread parent."""
     found: set[int] = set()
 
-    def add(value):
-        ident = _snowflake(value)
-        if ident is not None:
-            found.add(ident)
-
-    add(_get(channel, "id"))
-    add(_get(channel, "category_id"))
-    add(_get(channel, "parent_id"))
-
-    # For a thread, parent_id remains useful even when Discord has not cached
-    # its parent. A cached parent additionally exposes its category.
-    parent = _get(channel, "parent")
-    parent_id = _snowflake(_get(channel, "parent_id"))
-    if parent is None and parent_id is not None and guild is not None:
-        for method_name in ("get_channel", "get_channel_or_thread"):
-            method = _get(guild, method_name)
-            if callable(method):
-                try:
-                    parent = method(parent_id)
-                except Exception:
-                    parent = None
-                if parent is not None:
-                    break
-    if parent is not None:
-        add(_get(parent, "id"))
-        add(_get(parent, "category_id"))
-        category = _get(parent, "category")
-        add(_get(category, "id"))
-
-    # Some channel-like wrappers expose the category object but not its ID.
-    category = _get(channel, "category")
-    add(_get(category, "id"))
-    return found
-
-
-def conversation_allowed(mem, guild, channel) -> bool:
-    """Return whether Yuki may produce conversational output in ``channel``.
-
-    DMs (no guild) are always allowed. Guilds with no valid selected IDs keep
-    the legacy allow-all behavior. A selected excluded ID matches the current
-    channel, its category, a thread's parent channel, or that parent's category.
-    """
     if guild is None:
         return True
     guild_id = _snowflake(_get(guild, "id")) or _snowflake(guild)

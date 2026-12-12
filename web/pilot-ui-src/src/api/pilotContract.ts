@@ -90,13 +90,7 @@ export interface PilotUpdate {
   features?: Record<FeatureKey, boolean>;
 }
 
-/**
- * Transport-neutral UI operations. Implementations must map these operations only to
- * verified handlers in the existing Pilot backend. Live update subscription must
- * retain the existing history/latest-message polling and reconnect behavior.
- * This interface intentionally contains no guessed HTTP paths, payload formats,
- * tokens, or permission rules.
- */
+
 export interface PilotApi {
   getSnapshot(signal?: AbortSignal): Promise<PilotSnapshot>;
   subscribeToUpdates(conversationId: string, onUpdate: (update: PilotUpdate) => void, signal?: AbortSignal): () => void;

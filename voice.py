@@ -1,5 +1,3 @@
-"""Role-aware Discord conversation formatting for Yuki."""
-
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
@@ -18,11 +16,6 @@ def build_chat_messages(
     history_limit: int = 20,
     message_limit: int = 1500,
 ) -> list[dict[str, str]]:
-    """Build chat-completion messages with Yuki's prior replies as assistant turns.
-
-    Only messages whose Discord author ID matches this bot become assistant messages.
-    Other bots and all human users remain user messages, with a sanitized author label.
-    """
     messages: list[dict[str, str]] = [{"role": "system", "content": system_prompt}]
     rows = list(recent or [])[-max(0, history_limit):] if history_limit else []
     bot_id = str(bot_user_id) if bot_user_id is not None else None

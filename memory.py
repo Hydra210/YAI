@@ -1,18 +1,3 @@
-"""Persistent memory for Yuki, stored in Cloudflare D1 through the Yuki Memory Worker.
-
-Everything Yuki remembers lives in Cloudflare D1, not on the Render filesystem, so it survives restarts and deploys:
-  - messages  : a log of what people said (full-text searchable for recall)
-  - profiles  : learned notes + "how this person talks" + server role tier, per user per server
-  - scopes    : learned server vibe / slang, per server
-  - facts     : "fast memory": per-server facts (rules, roles, notes...) that are also cached in RAM at startup,
-                so Yuki knows them instantly without any lookup
-  - mod_log   : when somebody broke a rule (no message text is kept, just what/when)
-  - optouts   : users who asked Yuki to forget them
-
-"scope" is the server id. DMs use -user_id so one person's DMs never leak to anyone else.
-All methods are synchronous and thread-safe; call them with asyncio.to_thread from the bot.
-The fast_* readers only touch RAM and are safe to call straight from async code.
-"""
 
 import copy
 import json
@@ -137,7 +122,6 @@ def _json(raw, default):
 
 
 class FactConflictError(ValueError):
-    """A fact's cached or persisted value no longer matches its baseline."""
 
 
 def _same_json(left, right):
@@ -159,7 +143,6 @@ class Memory:
         log.info('memory ready on Cloudflare D1 (%d opt-outs, fast memory for %d servers)', len(self.optouts), len(self.fast))
 
     def _do(self, work, retries: int = 1):
-        '''Run a database callback against the persistent D1 Worker.'''
         last = None
         for attempt in range(retries + 1):
             try:
@@ -244,7 +227,6 @@ class Memory:
         self._exec("DELETE FROM messages WHERE id = %s", (msg_id,))
 
     def recent(self, channel_id, limit=15) -> list:
-        """Last `limit` messages in a channel, oldest first."""
         rows = self._all(
             "SELECT id, user_id, author, content, ts, is_bot FROM messages "
             "WHERE channel_id = %s ORDER BY id DESC LIMIT %s",
@@ -253,7 +235,6 @@ class Memory:
         return list(reversed(rows))
 
     def user_messages(self, scope, user_id, limit=10) -> list:
-        """A user's latest messages in a scope, newest first."""
         return self._all(
             "SELECT id, channel_id, author, content, ts FROM messages "
             "WHERE scope = %s AND user_id = %s AND is_bot = 0 ORDER BY id DESC LIMIT %s",
@@ -261,7 +242,6 @@ class Memory:
         )
 
     def scope_sample(self, scope, limit=60) -> list:
-        """Latest messages from anyone in a scope, oldest first."""
         rows = self._all(
             "SELECT channel_id, author, content FROM messages WHERE scope = %s AND is_bot = 0 ORDER BY id DESC LIMIT %s",
             (scope, limit),
@@ -287,12 +267,6 @@ class Memory:
     def search(
         self, scope, query, limit=8, *, user_id=None, channel_id=None, since=None, until=None, allow=None
     ) -> list:
-        """Keyword search over saved messages in a scope.
-
-        user_id / channel_id / since / until (unix seconds) narrow it down. With no keywords but at least
-        one filter it just lists the newest matches. `allow` is a set of channel ids the caller may see
-        (None = no restriction); anything outside it is dropped so private channels never leak.
-        """
         if allow is not None and not allow:
             return []
         terms = self._terms(query)
@@ -326,8 +300,6 @@ class Memory:
             log.exception('memory search failed')
             return []
     def find_user(self, scope, name, limit=5, exact=False) -> list:
-        """People Yuki has seen in this scope whose last-known display name or username matches `name`.
-        exact=True skips the partial-match fallback (used before pinging anyone)."""
         n = (name or "").strip().lstrip("@").lower()
         if not n:
             return []
@@ -346,7 +318,6 @@ class Memory:
         )
 
     def around(self, msg_id, before=3, after=3):
-        """The saved messages around one message, oldest first (includes Yuki's own replies)."""
         base = self._one(
             "SELECT id, scope, channel_id, author, content, ts FROM messages WHERE id = %s", (msg_id,)
         )
@@ -377,7 +348,6 @@ class Memory:
         return row
 
     def next_profile_job(self, min_pending, priority_ids=None, priority_min=None):
-        """The next person to (re)learn. People in priority_ids are picked up sooner (priority_min messages)."""
         pids = list(priority_ids or [])
         pmin = priority_min if priority_min is not None else min_pending
         row = self._one(
@@ -392,7 +362,6 @@ class Memory:
         return row
 
     def save_profile(self, scope, user_id, notes=None, style=None):
-        """Save learned notes/style and clear the pending counter. Pass None to only reset pending."""
         if notes is not None and style is not None:
             self._exec(
                 "UPDATE profiles SET notes = %s, style = %s, pending = 0, updated = %s "
@@ -441,7 +410,6 @@ class Memory:
     }
 
     def get_mood(self, scope) -> dict:
-        """Return persistent mood with gentle time-based settling; never stores real personal traits."""
         now = int(time.time())
         row = self._one("SELECT state, updated FROM mood_states WHERE scope = %s", (scope,))
         state = dict(self._MOOD_DEFAULTS)
@@ -483,7 +451,6 @@ class Memory:
 
 
     def fast_get(self, scope, key, default=None):
-        """RAM only, never touches the database. Safe to call from async code."""
         return self.fast.get(scope, {}).get(key, default)
 
     def fast_all(self, scope) -> dict:
@@ -497,7 +464,6 @@ class Memory:
         return None
 
     def fast_set(self, scope, key, value):
-        """Write to Postgres first, then publish a detached cache value."""
         encoded = json.dumps(value)
         detached = json.loads(encoded)
         with self._fast_write_lock:
@@ -512,12 +478,6 @@ class Memory:
             self.fast[scope] = {**self.fast.get(scope, {}), key: detached}
 
     def fast_merge(self, scope, key, patch, default=None):
-        """Atomically merge mapping keys into a fact without clobbering siblings.
-
-        Unlike reading ``fast_get`` and writing the whole mapping later, this
-        reads the current database value under the same scope lock as its write.
-        Use it for independent setting changes that may overlap dashboard saves.
-        """
         if not isinstance(patch, dict):
             raise ValueError("A mapping patch is required.")
         encoded_patch = json.dumps(patch)
@@ -554,18 +514,6 @@ class Memory:
             self.fast[scope] = updated
 
     def fast_compare_and_update(self, scope, expected, updates):
-        """Compare facts and atomically write a batch in one Postgres transaction.
-
-        expected maps keys to (present: bool, old JSON value); updates maps a
-        subset of those keys to new JSON values (None stores JSON null). Raises
-        FactConflictError if RAM or Postgres differs. Writers must call this
-        synchronously in a worker thread, never on the bot's event loop.
-
-        All cooperating fact writers take the same scope advisory lock, even
-        across processes. A caller that reads before invoking fast_set still has
-        an unprotected read/modify/write window. External SQL that ignores the
-        advisory lock cannot be made fully safe for absent/read-only facts.
-        """
         if not isinstance(expected, dict) or not isinstance(updates, dict) or not set(updates) <= set(expected):
             raise ValueError("Fact updates require an expected value for each key.")
         if any(not isinstance(k, str) or not isinstance(v, (tuple, list)) or len(v) != 2 or type(v[0]) is not bool
@@ -624,7 +572,6 @@ class Memory:
 
 
     def forget_user(self, user_id) -> int:
-        """Delete everything about a user and stop remembering them. Returns messages deleted."""
 
         def work(cur):
             cur.execute("DELETE FROM messages WHERE user_id = %s AND is_bot = 0", (user_id,))
@@ -654,7 +601,6 @@ class Memory:
 
 
     def personal_memories(self, user_id, limit=50) -> list:
-        """Return only the requesting Discord user's explicitly saved personal notes."""
         rows = self._do(self._fetch(
             "SELECT id, content, source, created_at, updated_at FROM yuki_personal_memories "
             "WHERE user_id = %s ORDER BY updated_at DESC LIMIT %s", (int(user_id), max(1, min(int(limit), 100)))
@@ -675,7 +621,6 @@ class Memory:
         return row or {}
 
     def delete_personal_memory(self, user_id, content) -> int:
-        """Delete a matching note only for its owner; exact case-insensitive match."""
         return self._exec(
             "DELETE FROM yuki_personal_memories WHERE user_id = %s AND lower(content) = lower(%s)",
             (int(user_id), str(content or "").strip()),
@@ -728,6 +673,5 @@ class Memory:
 
 
     def prune(self) -> int:
-        '''Expire temporary uploads only; saved messages and memories are permanent.'''
         now = int(time.time())
         return self._exec('DELETE FROM yuki_temp_files WHERE expires_at <= %s', (now,))
