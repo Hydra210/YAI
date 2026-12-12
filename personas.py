@@ -53,7 +53,6 @@ class PersonaStore:
             raise RuntimeError("Could not initialize persistent Postgres persona storage.")
         log.info("persona store ready (Cloudflare D1)")
 
-    # ---------- connection ----------
 
     def _connect(self) -> bool:
         """(Re)open the database. Returns False (and logs) if it can't, instead of crashing the bot."""
@@ -94,7 +93,6 @@ class PersonaStore:
                     raise
                 self.pg = None  # force a reconnect on the next loop
 
-    # ---------- api ----------
 
     def get(self, user_id: int) -> list[str]:
         """The person's current directives (empty list = default Yuki)."""
