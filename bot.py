@@ -38,6 +38,7 @@ import groq_orchestrator
 import safety
 import skills
 import tool_runtime
+from voice import build_chat_messages
 import pilot_control
 import slang
 from memory import Memory
@@ -1921,17 +1922,13 @@ async def ask_yuki(scope, channel_key, msg_id, user_id, author_name, text, menti
               "say you can see the attachment and name the limitation; ask for a different format only if genuinely necessary."
         )
     turn = (
-        "recent chat in this channel, oldest first:\n"
-        + "\n".join(transcript)
-        + f"\n\nthe last message is from {author_name} and it's aimed at you. "
-        "Use the earlier messages in this active conversation to understand the context before answering. "
-        "The active conversation contains only messages from the current uninterrupted session; a gap longer than the configured inactivity window starts a fresh conversation. "
-        "Do not assume an older topic is still being discussed just because it appears in long-term memory. "
-        "If the last line clearly references an older subject, you may use long-term memory to resolve that reference. "
-        "Use memory of who is being rude, nice, or neutral to calibrate the response. "
-        "If the person is rude to you, give a short, sharp, witty comeback. "
-        "If the person is nice, be nice back. If the person is neutral, be normal. "
-        "Only write the reply itself, no name prefix."
+        f"The latest Discord message is from {author_name} and is addressed to you. "
+        "Reply to that message using the preceding conversation turns as context. "
+        "The supplied history is the current uninterrupted conversation; a long inactivity gap starts a fresh one. "
+        "Older memories are background only and should not pull the conversation back to an unrelated topic. "
+        "Use remembered context only when the latest message clearly refers to it. "
+        "Calibrate your response to how this person is actually speaking, without copying their wording mechanically. "
+        "Only write the reply itself, with no speaker-name prefix."
     )
 
     if unprompted:  # butting in on a message that wasn't aimed at him (the rival roast)
@@ -2104,7 +2101,14 @@ async def ask_yuki(scope, channel_key, msg_id, user_id, author_name, text, menti
         turn += f"\n\n(reminder: {author_name} has standing style requests for you, follow them in this reply)"
 
     try:
-        reply = await chat([{"role": "system", "content": system}, {"role": "user", "content": turn}], tools, sctx,
+        if unprompted:
+            model_messages = [{"role": "system", "content": system}, {"role": "user", "content": turn}]
+        else:
+            model_messages = build_chat_messages(
+                system, recent, getattr(client.user, "id", None),
+                author_name, text, turn, clean_line=safety.chat_line,
+            )
+        reply = await chat(model_messages, tools, sctx,
                            force=forced_skill(text, sctx) if tools else None)
         if not reply:
             reply = "here" if (sctx and sctx.files) else "uhh i forgot what i was gonna say"
