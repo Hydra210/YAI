@@ -25,6 +25,10 @@ services:
         sync: false
       - key: GROQ_MODEL
         value: openai/gpt-oss-120b
+      - key: YUKI_MEMORY_URL
+        sync: false
+      - key: YUKI_MEMORY_API_KEY
+        sync: false
       - key: DATABASE_URL
         sync: false
       - key: RIVAL_USER_IDS
@@ -50,10 +54,10 @@ services:
       - key: OWNER_ID
         sync: false
       - key: ENABLE_RUN_PYTHON
-        value: "0"        # set to "1" to let Yuki use python as a fallback tool (see README)
+        value: "0"
       - key: RUN_PYTHON_OWNER_ONLY
-        value: "0"        # "1" = only OWNER_ID can trigger it
+        value: "0"
       - key: REPLY_TIMEOUT_SECONDS
         value: "90"
       - key: KEYS_PAGE_TOKEN
-        sync: false   # optional: set a password, then open /keys?token=<it>
+        sync: false
