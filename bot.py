@@ -2924,7 +2924,7 @@ async def handle_reply(message: discord.Message, roast: bool = False):
                                         allowed_mentions=discord.AllowedMentions.none())
     except Exception as exc:
         STATS["errors"] += 1
-        if not roast:
+        if not roast and not isinstance(exc, discord.HTTPException):
             note_reply_failure(type(exc).__name__)
         log.exception("reply failed in channel %s", cid)
         if not roast and diagnostics.service_outage()["down"]:
@@ -3113,7 +3113,8 @@ async def yuki_command(interaction: discord.Interaction, question: str, image: d
         reply, files = (MAINTENANCE_NOTICE if diagnostics.service_outage()["down"] else "my brain lagged out, try again"), []
     except Exception as exc:
         STATS["errors"] += 1
-        note_reply_failure(type(exc).__name__)
+        if not isinstance(exc, discord.HTTPException):
+            note_reply_failure(type(exc).__name__)
         log.exception("slash-command reply failed")
         reply, files = (MAINTENANCE_NOTICE if diagnostics.service_outage()["down"] else TOOL_FAIL_REPLY), []
     finally:
