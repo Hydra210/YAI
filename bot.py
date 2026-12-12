@@ -2509,8 +2509,12 @@ async def send_reply(message: discord.Message, reply: str, files) -> discord.Mes
     try:
         sent = await message.reply(first, **kwargs)
     except discord.HTTPException as e:
-        # most common cause: the person deleted their message while Yuki was thinking
-        log.info("reply failed (%s), sending as a plain message instead", e.status)
+        # Only a deleted reply target justifies a second send. In particular, never
+        # turn a 429/403/5xx into another immediate Discord API request.
+        if e.status != 404:
+            log.warning("reply failed (%s); not retrying with a second Discord request", e.status)
+            return None
+        log.info("reply target disappeared (404), sending as a plain message instead")
         if not channel_policy.conversation_allowed(mem, message.guild, message.channel):
             return None
         if files:
@@ -2601,7 +2605,10 @@ async def catch_edit_trick(channel_id: int, message_id: int, guild_id: int | Non
                         return
                     await client.get_partial_messageable(channel_id).get_partial_message(message_id).reply(
                         editguard.callout(deleted=bool(ids)), mention_author=False, allowed_mentions=discord.AllowedMentions.none())
-                except discord.HTTPException:
+                except discord.HTTPException as e:
+                    if e.status != 404:
+                        log.warning("edit-trick reply failed (%s); not retrying with a second Discord request", e.status)
+                        return
                     if not channel_policy.conversation_allowed(mem, guild, channel):
                         return
                     await client.get_partial_messageable(channel_id).send(
