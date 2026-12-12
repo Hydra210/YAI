@@ -842,6 +842,11 @@ class PilotAwareCommandTree(app_commands.CommandTree):
     async def on_error(self, interaction: discord.Interaction, error: Exception) -> None:
         if pilot_control.is_active():
             return
+        diagnostics.record_external(
+            "application-command", getattr(error, "status", 0),
+            getattr(interaction.command, "qualified_name", "unknown"),
+            body_kind=type(error).__name__,
+        )
         log.error("application command failed: %s", type(error).__name__, exc_info=error)
 
 
@@ -3265,6 +3270,17 @@ async def about_command(interaction: discord.Interaction, topic: app_commands.Ch
     else:
         msg = about.about_text(t)
     await interaction.response.send_message(msg[:1900], ephemeral=True)
+
+
+@client.event
+async def on_error(event_method, *args, **kwargs):
+    # discord.py routes uncaught event-handler exceptions here. Do not inspect
+    # or serialize event payloads because they may contain private chat data.
+    diagnostics.record_external(
+        "discord-event", 0, str(event_method)[:100],
+        body_kind="unhandled-event-exception",
+    )
+    log.exception("unhandled Discord event handler failure: %s", event_method)
 
 
 @client.event
