@@ -48,6 +48,8 @@ _MAX_STATES_PER_PEER = 20
 _TIMEOUT = 10
 _MAX_BODY = 300 * 1024
 _MAX_GUILD_PAGES = 50
+_DISCOVERY_CACHE_TTL = 15 * 60
+_RATE_LIMIT_INLINE_RETRY = 5.0
 _ID_RE = re.compile(r"^[0-9]{1,20}$")
 _HASH_RE = re.compile(r"^[A-Za-z0-9_]{1,128}$")
 
@@ -209,7 +211,14 @@ class _Dashboard:
         self.states = {}
         self.sessions = {}
         self.http = None
-        self.guild_semaphore = asyncio.Semaphore(8)
+        # Server discovery performs several live checks per guild. Keep the
+        # first load deliberately small; successful discovery is cached below.
+        self.guild_semaphore = asyncio.Semaphore(2)
+        self.statistics_cache = None
+        self.statistics_cache_until = 0.0
+        self.statistics_lock = asyncio.Lock()
+        self.discord_global_cooldown_until = 0.0
+        self.discord_route_cooldowns = {}
         self.session_cookie = "__Host-yai_dashboard" if self.config and self.config.secure else "yai_dashboard"
         self.state_cookie = "__Host-yai_oauth_state" if self.config and self.config.secure else "yai_oauth_state"
 
@@ -270,18 +279,76 @@ class _Dashboard:
             raise _Forbidden()
 
     async def _discord(self, method, endpoint, **kwargs):
-        """Make requests only to fixed Discord endpoints. Never log response bodies."""
-        try:
-            async with self.http.request(method, _API + endpoint, allow_redirects=False, **kwargs) as resp:
-                if resp.status in (401, 403):
-                    raise _Unauthenticated()
-                if resp.status == 429 or resp.status < 200 or resp.status >= 300:
+        """Call fixed Discord OAuth endpoints and respect rate-limit cooldowns."""
+        route_key = (method.upper(), endpoint)
+        for attempt in range(2):
+            now = time.monotonic()
+            wait_until = max(self.discord_global_cooldown_until, self.discord_route_cooldowns.get(route_key, 0.0))
+            if wait_until > now:
+                delay = wait_until - now
+                if delay > _RATE_LIMIT_INLINE_RETRY or attempt:
                     raise _Unavailable()
-                return await resp.json(content_type=None)
-        except (_Unauthenticated, _Unavailable):
-            raise
-        except (aiohttp.ClientError, asyncio.TimeoutError, ValueError, TypeError):
-            raise _Unavailable() from None
+                await asyncio.sleep(delay)
+
+            retry_delay = None
+            try:
+                async with self.http.request(method, _API + endpoint, allow_redirects=False, **kwargs) as resp:
+                    if resp.status in (401, 403):
+                        raise _Unauthenticated()
+                    if resp.status == 429:
+                        headers = getattr(resp, "headers", {}) or {}
+                        body = None
+                        try:
+                            body = await resp.json(content_type=None)
+                        except (aiohttp.ClientError, ValueError, TypeError, AttributeError):
+                            # Cloudflare restriction pages can be HTML, not Discord JSON.
+                            pass
+                        raw_retry = headers.get("Retry-After") or headers.get("X-RateLimit-Reset-After")
+                        if raw_retry is None and isinstance(body, dict):
+                            raw_retry = body.get("retry_after")
+                        try:
+                            retry_after = float(raw_retry)
+                            if not math.isfinite(retry_after) or retry_after < 0:
+                                retry_after = None
+                        except (TypeError, ValueError):
+                            retry_after = None
+                        scope = str(headers.get("X-RateLimit-Scope", "unknown")).lower()
+                        is_global = (
+                            str(headers.get("X-RateLimit-Global", "")).lower() == "true"
+                            or scope == "global"
+                            or (isinstance(body, dict) and body.get("global") is True)
+                        )
+                        if retry_after is not None:
+                            until = time.monotonic() + retry_after
+                            if is_global:
+                                self.discord_global_cooldown_until = max(self.discord_global_cooldown_until, until)
+                            else:
+                                self.discord_route_cooldowns[route_key] = max(
+                                    self.discord_route_cooldowns.get(route_key, 0.0), until
+                                )
+                            retry_delay = retry_after
+                        log.warning(
+                            "Discord OAuth API rate limited: %s %s (scope=%s, retry_after=%s)",
+                            method.upper(), endpoint, scope,
+                            "unknown" if retry_after is None else f"{retry_after:.2f}s",
+                        )
+                    elif resp.status < 200 or resp.status >= 300:
+                        raise _Unavailable()
+                    else:
+                        return await resp.json(content_type=None)
+            except (_Unauthenticated, _Unavailable):
+                raise
+            except (aiohttp.ClientError, asyncio.TimeoutError, ValueError, TypeError):
+                raise _Unavailable() from None
+
+            # Retry once only when Discord gave us a short, explicit wait time.
+            # Longer waits and HTML/Cloudflare responses fail closed and leave a
+            # cooldown in place instead of repeatedly hammering the endpoint.
+            if attempt == 0 and retry_delay is not None and retry_delay <= _RATE_LIMIT_INLINE_RETRY:
+                await asyncio.sleep(retry_delay)
+                continue
+            raise _Unavailable()
+        raise _Unavailable()
 
     async def _refresh_session(self, token, session):
         refresh_token = session.get("refresh_token")
@@ -640,16 +707,23 @@ class _Dashboard:
         return guilds
 
     async def statistics(self, request):
-        """Return the bot-wide guild inventory; this endpoint is read-only."""
+        """Return the bot-wide guild inventory; cache the read-only overview for 15 minutes."""
         token, session = self._session(request)
         await self._identity(token, session)
         if not self._ready():
             raise _Unavailable()
-        guilds = await self._bot_guild_inventory()
-        install_counts = await self._application_install_counts()
+        async with self.statistics_lock:
+            now = time.monotonic()
+            if self.statistics_cache is not None and now < self.statistics_cache_until:
+                payload = self.statistics_cache
+            else:
+                guilds = await self._bot_guild_inventory()
+                install_counts = await self._application_install_counts()
+                payload = {"total": len(guilds), "guilds": guilds, "discord_counts": install_counts}
+                self.statistics_cache = payload
+                self.statistics_cache_until = time.monotonic() + _DISCOVERY_CACHE_TTL
         self._still_valid(token, session)
-        return web.json_response({"total": len(guilds), "guilds": guilds,
-                                  "discord_counts": install_counts})
+        return web.json_response(payload)
 
     async def live_ops(self, request):
         """Creator-only, read-only operational telemetry. Never expose prompts or credentials."""
@@ -709,13 +783,21 @@ class _Dashboard:
         return web.json_response(telemetry)
 
     async def guilds(self, request):
+        token, cached_session = self._session(request)
+        if not self._ready():
+            raise _Unavailable()
+        cached = cached_session.get("manageable_guilds_cache")
+        if (isinstance(cached, dict) and cached.get("expires", 0) > time.monotonic()
+                and isinstance(cached.get("guilds"), list)):
+            self._still_valid(token, cached_session)
+            return web.json_response({"guilds": cached["guilds"]})
+
         session, ids = await self._identity_and_guilds(request)
         client = self.context.client
         candidates = [g for g in list(client.guilds) if str(g.id) in ids]
-        semaphore = asyncio.Semaphore(8)
 
         async def check(guild):
-            async with semaphore:
+            async with self.guild_semaphore:
                 try:
                     authorized, _ = await self._authorized(str(guild.id), session["user"]["id"], ids[str(guild.id)])
                     return _guild_info(authorized)
@@ -733,9 +815,13 @@ class _Dashboard:
                 if not task.done():
                     task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
-        token = request.cookies.get(self.session_cookie, "")
+        visible = [g for g in results if g is not None]
+        session["manageable_guilds_cache"] = {
+            "expires": time.monotonic() + _DISCOVERY_CACHE_TTL,
+            "guilds": visible,
+        }
         self._still_valid(token, session)
-        return web.json_response({"guilds": [g for g in results if g is not None]})
+        return web.json_response({"guilds": visible})
 
     async def _guild(self, request, write=False):
         token, session = self._session(request)
