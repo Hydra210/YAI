@@ -12,12 +12,18 @@ so if a feature isn't listed he'll say he doesn't know about it rather than gues
 
 from __future__ import annotations
 
-VERSION = "1.25.0"
-VERSION_DATE = "2026-11-30"
-VERSION_NOTE = "dedicated coordinator and parallel Groq task workers"
+VERSION = "1.25.1"
+VERSION_DATE = "2026-12-12"
+VERSION_NOTE = "Discord API backoff and 15-minute dashboard discovery caching"
 
 # newest first. "date" may be empty if you don't know it.
 CHANGELOG = [
+    {"version": "1.25.1", "date": "2026-12-12", "title": "Discord API request throttling",
+     "changes": [
+         "dashboard server discovery and bot-wide statistics are cached for 15 minutes, reducing repeated per-server REST requests on dashboard reloads.",
+         "dashboard OAuth requests respect Discord retry-after values and global cooldowns, retrying at most once for short rate limits.",
+         "message fallback sends no longer issue a second request after non-404 Discord HTTP failures such as rate limits or permission errors."
+     ]},
     {"version": "1.25.0", "date": "2026-11-30", "title": "distributed task orchestration",
      "changes": [
          "Yuki can reserve one or two Groq organizations for task planning and final response synthesis.",
