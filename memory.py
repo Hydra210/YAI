@@ -196,7 +196,6 @@ class Memory:
 
         return self._do(work)
 
-    # ---------- message log ----------
 
     def add_message(
         self, msg_id, scope, channel_id, user_id, author, content, is_bot=False,
@@ -269,7 +268,6 @@ class Memory:
         )
         return list(reversed(rows))
 
-    # ---------- recall ----------
 
     @staticmethod
     def _stem(w: str) -> str:
@@ -367,7 +365,6 @@ class Memory:
         rows = list(reversed(prev)) + [base] + nxt
         return {"scope": base["scope"], "channel_id": base["channel_id"], "rows": rows}
 
-    # ---------- profiles (learned) ----------
 
     def get_profile(self, scope, user_id):
         row = self._one(
@@ -405,7 +402,6 @@ class Memory:
         else:
             self._exec("UPDATE profiles SET pending = 0 WHERE scope = %s AND user_id = %s", (scope, user_id))
 
-    # ---------- server vibe (learned) ----------
 
     def get_vibe(self, scope) -> dict:
         row = self._one("SELECT vibe, topics FROM scopes WHERE scope = %s", (scope,))
@@ -438,7 +434,6 @@ class Memory:
         else:
             self._exec("UPDATE scopes SET pending = 0 WHERE scope = %s", (scope,))
 
-    # ---------- persistent simulated emotional state ----------
 
     _MOOD_DEFAULTS = {
         "happiness": 0, "annoyance": 0, "excitement": 0,
@@ -486,7 +481,6 @@ class Memory:
         self.save_mood(scope, state)
         return state
 
-    # ---------- fast memory (per-server facts, cached in RAM) ----------
 
     def fast_get(self, scope, key, default=None):
         """RAM only, never touches the database. Safe to call from async code."""
@@ -613,7 +607,6 @@ class Memory:
             self._do(work, retries=0)
             self.fast[scope] = {**self.fast.get(scope, {}), **detached}
 
-    # ---------- moderation log ----------
 
     def log_violation(self, scope, user_id, category, rule_n, channel_id, message_id):
         self._exec(
@@ -629,7 +622,6 @@ class Memory:
         )
         return int(row["c"]) if row else 0
 
-    # ---------- privacy ----------
 
     def forget_user(self, user_id) -> int:
         """Delete everything about a user and stop remembering them. Returns messages deleted."""
@@ -660,7 +652,6 @@ class Memory:
         )
         return {"messages": int(row["c"]) if row else 0, "opted_out": user_id in self.optouts}
 
-    # ---------- cross-device personal memories ----------
 
     def personal_memories(self, user_id, limit=50) -> list:
         """Return only the requesting Discord user's explicitly saved personal notes."""
@@ -690,7 +681,6 @@ class Memory:
             (int(user_id), str(content or "").strip()),
         )
 
-    # ---------- single temporary file per user ----------
 
     def store_temp_file(self, user_id, filename, data, content_type="application/octet-stream"):
         now = int(time.time())
@@ -736,7 +726,6 @@ class Memory:
         return self._exec("DELETE FROM yuki_temp_files WHERE user_id = %s AND id = %s",
                           (int(user_id), int(file_id),))
 
-    # ---------- housekeeping ----------
 
     def prune(self) -> int:
         '''Expire temporary uploads only; saved messages and memories are permanent.'''
