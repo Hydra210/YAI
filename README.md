@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="media/Thinking.gif" width="112" alt="Yuki thinking">
+<img src="Media/thinking.gif" width="112" alt="Yuki thinking">
 
 # YUKI AI
 
