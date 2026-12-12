@@ -424,6 +424,13 @@ async def _groq_create(i: int, *, model, messages, temperature=1.0, max_completi
         groq_monitor.release_reservation(key, label)
         raise
     except Exception as error:
+        response = getattr(error, "response", None)
+        diagnostics.record_external(
+            "groq", getattr(error, "status_code", 0),
+            getattr(getattr(response, "request", None), "url", "chat/completions"),
+            headers=getattr(response, "headers", {}),
+            body_kind=type(error).__name__,
+        )
         groq_monitor.record_error(key, model, error, label)
         raise
 
@@ -797,7 +804,16 @@ async def key_report(fresh: bool = False) -> dict:
 
 
 async def run(fn, *args):
-    return await asyncio.to_thread(fn, *args)
+    started = time.monotonic()
+    try:
+        return await asyncio.to_thread(fn, *args)
+    except Exception as error:
+        diagnostics.record_external(
+            "storage-or-sync", 0, getattr(fn, "__qualname__", "sync-operation"),
+            body_kind=type(error).__name__,
+            elapsed_ms=(time.monotonic() - started) * 1000,
+        )
+        raise
 
 
 class PilotAwareCommandTree(app_commands.CommandTree):
