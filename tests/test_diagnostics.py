@@ -53,3 +53,21 @@ def test_snapshot_reports_task_gateway_and_upstream_categories():
     snap = diagnostics.snapshot()
     assert snap["gateway"]["disconnects"] == 1
     assert snap["upstream_errors"]["discord-oauth:429"] >= 1
+
+
+def test_critical_reply_failures_trip_outage_and_success_resets_streak():
+    diagnostics._outage.update({
+        "down": False,
+        "consecutive_reply_failures": 0,
+        "reason": None,
+        "changed_at": None,
+    })
+    assert not diagnostics.record_reply_failure("temporary provider error", threshold=3)
+    assert not diagnostics.record_reply_failure("temporary provider error", threshold=3)
+    assert diagnostics.record_reply_failure("provider unavailable", threshold=3)
+    assert diagnostics.service_outage()["down"] is True
+    assert diagnostics.service_outage()["reason"] == "provider unavailable"
+    diagnostics.set_service_outage(False)
+    diagnostics.record_reply_success()
+    assert diagnostics.service_outage()["down"] is False
+    assert diagnostics.service_outage()["consecutive_reply_failures"] == 0
