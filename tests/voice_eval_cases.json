@@ -1,0 +1,160 @@
+[
+  {
+    "name": "reactive_chat",
+    "category": "casual reaction",
+    "history": [
+      {
+        "role": "user",
+        "content": "bro the update broke the whole menu"
+      },
+      {
+        "role": "assistant",
+        "content": "nah how did it manage that 💀"
+      }
+    ],
+    "prompt": "the buttons are there but none of them do anything"
+  },
+  {
+    "name": "correction",
+    "category": "handling correction",
+    "history": [
+      {
+        "role": "user",
+        "content": "make the icon bigger"
+      },
+      {
+        "role": "assistant",
+        "content": "increase the image size and keep the padding the same."
+      }
+    ],
+    "prompt": "no i mean the symbol inside the image, not the image itself"
+  },
+  {
+    "name": "opinion",
+    "category": "clear opinion",
+    "history": [
+      {
+        "role": "user",
+        "content": "this new app has the feature i need"
+      },
+      {
+        "role": "assistant",
+        "content": "what else does it do?"
+      },
+      {
+        "role": "user",
+        "content": "basically nothing, the rest is worse than what i use now"
+      }
+    ],
+    "prompt": "should i switch to it anyway?"
+  },
+  {
+    "name": "technical_followup",
+    "category": "technical explanation",
+    "history": [
+      {
+        "role": "user",
+        "content": "my linux game stutters even though fps is high"
+      },
+      {
+        "role": "assistant",
+        "content": "high fps doesn't rule out stutter. frametimes can still spike."
+      }
+    ],
+    "prompt": "what should i check first?"
+  },
+  {
+    "name": "shared_win",
+    "category": "shared excitement",
+    "history": [
+      {
+        "role": "user",
+        "content": "finally got the deployment working"
+      },
+      {
+        "role": "assistant",
+        "content": "there we go. what was actually breaking it?"
+      }
+    ],
+    "prompt": "wrong start command 💀"
+  },
+  {
+    "name": "serious_boundary",
+    "category": "serious conversation",
+    "history": [
+      {
+        "role": "user",
+        "content": "today has been genuinely awful"
+      },
+      {
+        "role": "assistant",
+        "content": "damn. sounds like it's been one thing after another."
+      }
+    ],
+    "prompt": "yeah i don't really wanna get into it"
+  },
+  {
+    "name": "disagreement",
+    "category": "disagreement",
+    "history": [
+      {
+        "role": "user",
+        "content": "i think rewriting the whole thing is faster than fixing it"
+      },
+      {
+        "role": "assistant",
+        "content": "maybe, but what's actually broken?"
+      }
+    ],
+    "prompt": "literally just one function"
+  },
+  {
+    "name": "simple_fact",
+    "category": "plain factual answer",
+    "history": [
+      {
+        "role": "user",
+        "content": "what does this error mean"
+      },
+      {
+        "role": "assistant",
+        "content": "it means the program looked for a key that isn't present in the value it was given."
+      }
+    ],
+    "prompt": "it says keyerror: theme_color"
+  },
+  {
+    "name": "no_forced_question",
+    "category": "statement without question",
+    "history": [
+      {
+        "role": "user",
+        "content": "i finally cleaned up the whole project folder"
+      },
+      {
+        "role": "assistant",
+        "content": "how bad was it before"
+      }
+    ],
+    "prompt": "there were 400 files in downloads lmao"
+  },
+  {
+    "name": "ambiguous_context",
+    "category": "context tracking",
+    "history": [
+      {
+        "role": "user",
+        "content": "i moved the project to the SSD"
+      },
+      {
+        "role": "assistant",
+        "content": "did the paths update too?"
+      },
+      {
+        "role": "user",
+        "content": "nope, same old paths"
+      }
+    ],
+    "prompt": "that's probably why the launcher can't find it"
+  }
+]
