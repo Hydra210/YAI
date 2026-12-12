@@ -12,12 +12,18 @@ so if a feature isn't listed he'll say he doesn't know about it rather than gues
 
 from __future__ import annotations
 
-VERSION = "1.25.3"
+VERSION = "1.25.4"
 VERSION_DATE = "2026-12-12"
-VERSION_NOTE = "resilient Discord startup and Cloudflare cooldown recovery"
+VERSION_NOTE = "automatic critical-outage detection and maintenance mode"
 
 # newest first. "date" may be empty if you don't know it.
 CHANGELOG = [
+    {"version": "1.25.4", "date": "2026-12-12", "title": "automatic outage detection",
+     "changes": [
+         "three consecutive full conversational reply failures automatically put Yuki into Do Not Disturb with a visible maintenance status.",
+         "people who DM him or use /yuki while he is down receive a clear maintenance notice instead of a failed or silent response.",
+         "a lightweight provider health check runs periodically and restores his normal presence after the reply service recovers; isolated errors do not trigger outage mode."
+     ]},
     {"version": "1.25.3", "date": "2026-12-12", "title": "resilient Discord startup",
      "changes": [
          "the health server and dashboard now start before Discord authentication, so a temporary Discord or Cloudflare restriction no longer makes Render report the web service as down.",
