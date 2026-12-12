@@ -144,7 +144,7 @@ See [Configuration](#configuration) for optional integrations.
 In the Discord Developer Portal:
 
 1. Create an application and add a bot.
-2. Enable **Message Content Intent**. Enable the other privileged intents required by the features you use.
+2. Enable **Message Content Intent** and **Server Members Intent**. Enable any other privileged intents required by the features you use.
 3. Under **Installation**, enable Guild Install and User Install as needed.
 4. Include the \`bot\` and \`applications.commands\` scopes for server installation.
 5. Grant only the permissions the bot needs for the features you enable.
@@ -257,7 +257,8 @@ YAI/
 Run the test suite with:
 
 ~~~bash
-python -m unittest discover -s tests -v
+python -m pip install pytest pytest-asyncio
+python -m pytest -q
 ~~~
 
 The repository includes focused tests for dashboard authentication and settings, diagnostics, Discord startup, Groq handling, Pilot controls, slash-command exposure, tool execution, and voice behavior.
