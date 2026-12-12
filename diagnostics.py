@@ -23,6 +23,7 @@ _gateway = {"disconnects": 0, "resumes": 0, "ready": 0, "last_event": None}
 _task_errors = collections.Counter()
 _external_errors = collections.Counter()
 _startup = {"attempts": 0, "failures": 0, "state": "not_started", "last_failure": None, "next_retry_at": None}
+_outage = {"down": False, "consecutive_reply_failures": 0, "reason": None, "changed_at": None}
 
 
 def _now():
@@ -208,6 +209,33 @@ def record_startup_ready():
     _startup["next_retry_at"] = None
 
 
+def record_reply_failure(reason, threshold=3):
+    _outage["consecutive_reply_failures"] += 1
+    if _outage["consecutive_reply_failures"] >= max(1, int(threshold)):
+        return set_service_outage(True, reason)
+    return False
+
+
+def record_reply_success():
+    _outage["consecutive_reply_failures"] = 0
+
+
+def set_service_outage(down, reason=None):
+    down = bool(down)
+    changed = _outage["down"] != down
+    _outage["down"] = down
+    _outage["reason"] = (str(reason)[:100] if down and reason else None)
+    if changed:
+        _outage["changed_at"] = _now()
+    if not down:
+        _outage["consecutive_reply_failures"] = 0
+    return changed
+
+
+def service_outage():
+    return dict(_outage)
+
+
 def snapshot():
     now = _now()
     _prune(now)
@@ -230,6 +258,7 @@ def snapshot():
         },
         "gateway": dict(_gateway),
         "discord_startup": dict(_startup),
+        "service_outage": dict(_outage),
         "background_task_errors": dict(_task_errors),
         "upstream_errors": dict(_external_errors),
         "recent_events": list(_events)[-30:],
