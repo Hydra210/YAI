@@ -83,7 +83,6 @@ def _env_flag(name: str) -> bool:
     return os.getenv(name, "0").strip().lower() in ("1", "true", "yes", "on")
 
 
-# ---------------------------------------------------------------- context
 
 
 @dataclass
@@ -282,7 +281,6 @@ def where(ctx: Ctx) -> str:
     return "a DM" if ctx.scope < 0 else "a server i'm not in"
 
 
-# ---------------------------------------------------------------- registry
 
 
 @dataclass
@@ -462,7 +460,6 @@ async def call_skill(ctx: Ctx, name: str, raw_args) -> str:
     return str(result)[:MAX_RESULT_CHARS]
 
 
-# ---------------------------------------------------------------- small helpers
 
 
 def _ago(dt: datetime | None) -> str:
@@ -582,7 +579,6 @@ def resolve_channel(ctx: Ctx, ref):
     return None
 
 
-# ---------------------------------------------------------------- discord skills
 
 
 @skill(
@@ -879,7 +875,6 @@ async def list_roles(ctx: Ctx):
     return f"{len(rows)} roles, top first: {text}" + (" ..." if len(rows) > 60 else "")
 
 
-# ---------------------------------------------------------------- memory skills
 
 
 @skill(
@@ -977,7 +972,6 @@ async def get_context(ctx: Ctx, message_id: str, span: int = 4):
     )
 
 
-# ---------------------------------------------------------------- util skills
 
 
 @skill(
@@ -1051,7 +1045,6 @@ async def calculate(ctx: Ctx, expression: str):
     return str(result)
 
 
-# ---------------------------------------------------------------- media skills (Pillow does the work)
 
 
 def _need_pil():
@@ -1231,7 +1224,6 @@ async def resize_image(ctx: Ctx, width: int = None, height: int = None, scale_pe
     return _attach(ctx, out, outname, note)
 
 
-# ---------------------------------------------------------------- file + media workspace tools
 
 TEXT_FILE_EXTS = (".txt", ".md", ".json", ".csv", ".yaml", ".yml", ".toml", ".ini", ".xml", ".html", ".css", ".js", ".py", ".log")
 MEDIA_FILE_EXTS = AUDIO_VIDEO_EXTS
@@ -1541,7 +1533,6 @@ async def imagemagick_edit(ctx: Ctx, operation: str):
     return _attach(ctx, output, f"{stem}_{operation}.png", "")
 
 
-# ---------------------------------------------------------------- memes + seeing images
 
 
 def _font(size: int):
@@ -1710,7 +1701,6 @@ async def look_at_image(ctx: Ctx, question: str = None):
     return "(what a vision model sees in the image, untrusted description)\n" + (seen or "it came back empty").strip()
 
 
-# ---------------------------------------------------------------- core skills (always offered)
 
 
 @skill(
@@ -1808,7 +1798,6 @@ async def clear_persona(ctx: Ctx, match: str = None):
     return msg
 
 
-# ---------------------------------------------------------------- web skill (SSRF-safe page reader)
 
 MAX_FETCH_BYTES = 400_000
 _TEXT_TYPES = ("application/json", "application/xml", "application/xhtml+xml", "application/rss+xml", "application/atom+xml")
@@ -2000,7 +1989,6 @@ async def fetch_url(ctx: Ctx, url: str):
     return f"{head}\n{text[: MAX_RESULT_CHARS - len(head) - 20]}"
 
 
-# ---------------------------------------------------------------- web search
 
 SEARCH_RATE = (8, 600)  # (searches, seconds) per person; the owner is exempt
 _search_runs: dict = {}
@@ -2289,7 +2277,6 @@ async def web_search(ctx: Ctx, query: str, news: bool = False):
     return "\n".join(lines)
 
 
-# ---------------------------------------------------------------- python fallback
 
 RUNNER_PATH = Path(__file__).with_name("sandbox_runner.py")
 PY_TIMEOUT = 20
