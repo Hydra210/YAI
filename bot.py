@@ -1312,7 +1312,7 @@ FALLBACK_STATUSES = [
     "stuck in a loop", "being a tiny gremlin", "pretending to care", "yawning at 4pm", "dreaming of nothing",
 ]
 presence = {"last_talked": time.time(), "text": None, "changed_at": 0.0, "state": None, "recent": []}
-MAINTENANCE_NOTICE = "i’m currently down for maintenance and can’t reply right now. the issue has been detected and i’m waiting for the service to recover. please try again in a little bit."
+MAINTENANCE_NOTICE = "i’m currently down for maintenance and can’t reply right now. the issue has been detected and i’m undergoing maintenance while the service recovers. please try again in a little bit."
 OUTAGE_FAILURE_THRESHOLD = max(2, int(os.getenv("OUTAGE_FAILURE_THRESHOLD", "3")))
 OUTAGE_PROBE_INTERVAL = max(60, int(os.getenv("OUTAGE_PROBE_INTERVAL_SECONDS", "120")))
 
@@ -1433,7 +1433,7 @@ async def outage_recovery_loop():
         if not diagnostics.service_outage()["down"] or not client.is_ready():
             continue
         try:
-            await asyncio.wait_for(
+            probe = await asyncio.wait_for(
                 llm(
                     [{"role": "user", "content": "Reply with only OK."}],
                     temperature=0,
@@ -1441,6 +1441,8 @@ async def outage_recovery_loop():
                 ),
                 timeout=30,
             )
+            if not probe.strip():
+                raise RuntimeError("empty provider recovery probe")
         except Exception as exc:
             log.warning("maintenance recovery check still failing (%s)", type(exc).__name__)
             continue
