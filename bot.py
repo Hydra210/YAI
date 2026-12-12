@@ -216,7 +216,29 @@ async def start_web_server():
             return web.json_response({"error": "diagnostics access is not configured"}, status=403)
         if not keys_allowed(request):
             return web.json_response({"error": "unauthorized"}, status=401)
-        return web.json_response(diagnostics.snapshot())
+        report = diagnostics.snapshot()
+        key_states = {}
+        for state in _KEY_STATE.values():
+            key_states[state] = key_states.get(state, 0) + 1
+        report["runtime"] = {
+            "version": about.VERSION,
+            "python": sys.version.split()[0],
+            "discord_py": getattr(discord, "__version__", "unknown"),
+            "aiohttp": getattr(__import__("aiohttp"), "__version__", "unknown"),
+            "ready": client.is_ready(),
+            "gateway_latency_ms": None if client.latency != client.latency else round(client.latency * 1000),
+            "guild_count": len(client.guilds),
+            "cached_user_count": len(client.users),
+            "inflight_reply_tasks": len(inflight),
+            "uptime_seconds": round(time.time() - STATS["started"]),
+            "memory_backend": "cloudflare_d1" if YUKI_MEMORY_URL else ("postgres" if os.getenv("DATABASE_URL") else "unconfigured"),
+            "groq_model": MODEL,
+            "groq_key_count": len(GROQ_KEYS),
+            "groq_key_health_counts": key_states,
+            "blocked_key_model_pairs": len(_MODEL_BLOCKS),
+            "dashboard_oauth_configured": bool(os.getenv("DISCORD_CLIENT_ID") and os.getenv("DISCORD_CLIENT_SECRET") and os.getenv("DISCORD_REDIRECT_URI")),
+        }
+        return web.json_response(report)
 
     def request_token(request) -> str:
         return request.headers.get("X-Keys-Token") or request.query.get("token") or ""
@@ -824,9 +846,9 @@ class YukiClient(discord.Client):
     async def setup_hook(self):
         await start_web_server()
         await self.tree.sync()
-        self.learn_task = asyncio.create_task(learner())
-        self.mod_task = asyncio.create_task(mod.loop())
-        self.presence_task = asyncio.create_task(presence_loop())
+        self.learn_task = diagnostics.watch_task(asyncio.create_task(learner()), label="learner")
+        self.mod_task = diagnostics.watch_task(asyncio.create_task(mod.loop()), label="moderation_loop")
+        self.presence_task = diagnostics.watch_task(asyncio.create_task(presence_loop()), label="presence_loop")
 
 
 intents = discord.Intents.default()
