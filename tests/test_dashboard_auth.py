@@ -317,6 +317,11 @@ async def test_guild_discovery_is_cached_for_15_minutes(env):
     assert len(env.stub.calls) == upstream_calls
     assert env.client.guild.fetch_count == member_fetches
 
+    # The cached list is navigation only: selecting a server still checks live
+    # OAuth membership before exposing its settings.
+    selected = await env.http.get("/dashboard/api/guilds/123")
+    assert selected.status == 403
+
 
 @pytest.mark.asyncio
 async def test_live_role_changes_and_user_grants(env):
