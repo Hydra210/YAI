@@ -26,7 +26,6 @@ MAX_PINGS_PER_REPLY = 3
 MAX_REPLY_PARTS = 3  # discord messages per reply (1900 chars each)
 
 
-# ---------------------------------------------------------------------------------------------- rate limiting
 
 
 class RateGate:
@@ -61,7 +60,6 @@ class RateGate:
         return None
 
 
-# ---------------------------------------------------------------------------------------------- reply checks
 
 _PING = re.compile(r"<@!?(\d+)>")
 _WORD_REPEAT = re.compile(r"(\S{1,40})(?:\s+\1){3,}")  # same word 4+ times in a row
@@ -105,7 +103,6 @@ def output_filter(reply: str) -> str:
     return limit_pings(reply)
 
 
-# ---------------------------------------------------------------------------------------------- prompt input
 
 
 def chat_line(text: str, limit: int = 600) -> str:
@@ -115,7 +112,6 @@ def chat_line(text: str, limit: int = 600) -> str:
     return text[:limit]
 
 
-# ---------------------------------------------------------------------------------------------- personas
 
 _PERSONA_BAD = re.compile(
     r"ignor\w* .{0,20}(?:instruction|rule|prompt|guideline|polic)|(?:system|developer) (?:prompt|message)|jailbreak|"
