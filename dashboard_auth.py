@@ -34,6 +34,7 @@ from urllib.parse import urlencode, urlsplit
 import aiohttp
 from aiohttp import web
 import discord
+import diagnostics
 
 
 log = logging.getLogger(__name__)
@@ -282,6 +283,7 @@ class _Dashboard:
         """Call fixed Discord OAuth endpoints and respect rate-limit cooldowns."""
         route_key = (method.upper(), endpoint)
         for attempt in range(2):
+            request_started = time.monotonic()
             now = time.monotonic()
             wait_until = max(self.discord_global_cooldown_until, self.discord_route_cooldowns.get(route_key, 0.0))
             if wait_until > now:
@@ -327,18 +329,34 @@ class _Dashboard:
                                     self.discord_route_cooldowns.get(route_key, 0.0), until
                                 )
                             retry_delay = retry_after
+                        diagnostics.record_external(
+                            "discord-oauth", 429, endpoint, headers=headers,
+                            body_kind="json" if isinstance(body, dict) else "html-or-non-json",
+                            elapsed_ms=(time.monotonic() - request_started) * 1000,
+                        )
                         log.warning(
                             "Discord OAuth API rate limited: %s %s (scope=%s, retry_after=%s)",
                             method.upper(), endpoint, scope,
                             "unknown" if retry_after is None else f"{retry_after:.2f}s",
                         )
                     elif resp.status < 200 or resp.status >= 300:
+                        diagnostics.record_external(
+                            "discord-oauth", resp.status, endpoint,
+                            headers=getattr(resp, "headers", {}),
+                            body_kind="non-success",
+                            elapsed_ms=(time.monotonic() - request_started) * 1000,
+                        )
                         raise _Unavailable()
                     else:
                         return await resp.json(content_type=None)
             except (_Unauthenticated, _Unavailable):
                 raise
-            except (aiohttp.ClientError, asyncio.TimeoutError, ValueError, TypeError):
+            except (aiohttp.ClientError, asyncio.TimeoutError, ValueError, TypeError) as exc:
+                diagnostics.record_external(
+                    "discord-oauth-transport", 0, endpoint,
+                    body_kind=type(exc).__name__,
+                    elapsed_ms=(time.monotonic() - request_started) * 1000,
+                )
                 raise _Unavailable() from None
 
             # Retry once only when Discord gave us a short, explicit wait time.
