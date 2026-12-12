@@ -816,10 +816,10 @@ async def test_bot_profile_exposes_only_a_discord_cdn_avatar(env):
         display_avatar=SimpleNamespace(url="https://cdn.discordapp.com/avatars/123/avatarhash.png")
     )
     response = await env.dashboard.bot_profile(SimpleNamespace())
-    assert await response.json() == {
+    assert json.loads(response.text) == {
         "avatar_url": "https://cdn.discordapp.com/avatars/123/avatarhash.png"
     }
 
     env.client.user.display_avatar.url = "https://example.com/tracker.png"
     response = await env.dashboard.bot_profile(SimpleNamespace())
-    assert await response.json() == {"avatar_url": None}
+    assert json.loads(response.text) == {"avatar_url": None}
