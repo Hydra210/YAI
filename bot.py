@@ -447,7 +447,7 @@ async def _groq_create(i: int, *, model, messages, temperature=1.0, max_completi
 
 # ---- /keys page: which Groq keys work right now ------------------------------------------------------------------------
 KEYS_PAGE_TOKEN = (os.getenv("KEYS_PAGE_TOKEN") or "").strip()  # optional: when set, /keys needs ?token=<this>
-KEYS_CACHE_SECONDS = 60  # one real check per minute at most, however many people open the page
+KEYS_CACHE_SECONDS = 60
 KEYS_HTML = r'''<!doctype html>
 <html lang="en">
 <head>
@@ -621,7 +621,7 @@ KEYS_HTML = r'''<!doctype html>
 </script>
 </body>
 </html>
-'''  # the /keys page lives in here on purpose: one file less that can go missing in a deploy
+'''
 _key_cache: dict = {"ts": 0.0, "data": None}
 _key_cache_lock = asyncio.Lock()
 
