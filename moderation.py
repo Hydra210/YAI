@@ -23,7 +23,6 @@ from textcheck import analyze_harassment, find_links, has_hate_slur, has_persona
 
 log = logging.getLogger("yuki.mod")
 
-# rule categories the bot's code can spot by itself -> what the AI is told each one means when tagging rules
 RULES_SCHEMA = 3  # bump when the rule categories change, so rules get re-tagged once
 
 CATEGORIES = {
@@ -44,7 +43,6 @@ CATEGORY_LABEL = {
     "personal_info": "personal info", "invites": "invites / ads", "mass_mention": "mass pings", "spam": "spam", "caps": "all caps",
 }
 
-# short, neutral wording for the reminder prompt (never contains the offending words themselves)
 WHAT_THEY_DID = {
     "slur": "used a slur / hateful word",
     "harassment": "insulted or bullied another member",
@@ -75,12 +73,9 @@ TIER_LABEL = {"owner": "server owner", "admin": "admin", "mod": "mod/staff", "hi
 DEFAULT_SETTINGS = {"enabled": True, "exempt_staff": True, "slur_fallback": True, "harass_fallback": True, "directed_slurs": True,
                     "reactions": True}  # reactions = his random emoji reactions to messages (not the moderation warning reaction)
 
-# The low-severity slurs a server's admins may choose to allow in dashboard settings. It's a short fixed list on purpose: the n-word
-# and every other racial, ethnic or religious slur in the detector can't be allowed by any setting.
 LOW_LEVEL_SLURS = ("retard", "retards", "retarded", "fag", "fags", "faggot", "faggots")
 _SECOND_PERSON = re.compile(r"(?<![a-z0-9])(?:you|u|ya|yu|ur|youre|you're|your|urself|yourself)(?![a-z0-9])")
 
-# used when the server has no rule he could match to slurs: slurs are still checked (configurable in /dashboard)
 GENERIC_RULES = {
     "slur": {"n": 0, "text": "no slurs or hate speech", "category": "slur", "generic": True},
     "harassment": {"n": 0, "text": "be respectful: no bullying, insults or harassment", "category": "harassment", "generic": True},
@@ -106,15 +101,12 @@ STAFF_NAME = re.compile(
 _LEET = str.maketrans(
     {
         "@": "a", "4": "a", "3": "e", "1": "i", "!": "i", "|": "i", "0": "o", "$": "s", "5": "s", "7": "t", "+": "t",
-        # lookalike letters people swap in (cyrillic / greek / ipa)
         "а": "a", "е": "e", "і": "i", "ї": "i", "ı": "i", "о": "o", "с": "c", "р": "p", "ѕ": "s", "ј": "j",
         "ɡ": "g", "ɢ": "g", "н": "n", "г": "r", "η": "n", "ι": "i", "α": "a", "ε": "e", "ɪ": "i", "ɑ": "a", "ο": "o",
     }
 )
 _ZERO_WIDTH = re.compile("[\u200b-\u200f\u2060\ufeff\u00ad]")
 _SEP = r"[^a-z0-9]{0,2}"  # up to 2 junk characters between letters (n.i.g.g.a, n i g g a)
-# no word boundary after the word on purpose: "niggerniggernigger" and "nigga123" must still match.
-# (?<!s) keeps "snigger"/"sniggering" safe and a(?!rd) keeps "niggard"/"niggardly" safe ("niggle" never matches: needs a/er after gg)
 _SLUR_N = re.compile(
     r"(?<!s)n+" + _SEP + r"i+" + _SEP + r"(?:g" + _SEP + r"){2,}(?:e" + _SEP + r"r|a(?!rd)|ah|uh)[sz]?"
 )
@@ -397,11 +389,6 @@ class Mod:
                 out[c] = r
         if "profanity" not in out and self.words(gid)["block"]:  # words the staff blocked by hand are always enforced
             out["profanity"] = GENERIC_RULES["profanity"]
-        # a fallback only applies when the server has no rule for that category at all. if the staff skipped the rule, they meant it.
-        # when staff exempted something and this still gets flagged (a swear or allowed slur aimed at a person), no real rule of the
-        # server is the one being broken, so don't pick a "closest" one at random: use the generic wording and don't quote anything.
-        # when no rule of the server is actually about slurs / bullying / threats, he still steps in, but with generic wording and
-        # NO quoted rule. he never picks a "closest" rule by keyword, that's how a threat got answered with the no-begging rule.
         if "slur" not in out and "slur" not in covered and self.settings(gid)["slur_fallback"]:
             out["slur"] = {**GENERIC_RULES["slur"], "noquote": True}
         if "harassment" not in out and "harassment" not in covered and self.settings(gid)["harass_fallback"]:
@@ -461,7 +448,6 @@ class Mod:
         roles = [r for r in guild.roles if not r.is_default() and not r.managed]
         base = {r.id: self._role_tier(r, None) for r in roles}  # admin / mod by permissions or name
         rest = sorted((r for r in roles if not base[r.id]), key=lambda r: r.position)
-        # "high role" = the top quarter of the NON-staff roles (staff roles would otherwise eat the whole top)
         high_cut = rest[len(rest) - math.ceil(len(rest) * 0.25)].position if len(rest) >= 5 else None
         entries = []
         for r in sorted(roles, key=lambda r: -r.position):
@@ -519,7 +505,6 @@ class Mod:
             me = ch.permissions_for(guild.me)
         except Exception:
             return False
-        # members must NOT be able to write there: whatever is in this channel becomes "the rules" (and goes into Yuki's prompt)
         return bool(pub.view_channel and pub.read_message_history and not pub.send_messages
                     and me.view_channel and me.read_message_history)
 
@@ -601,8 +586,6 @@ class Mod:
             a = m.author
             if getattr(m, "webhook_id", None) or getattr(a, "bot", False) or a.id == getattr(guild, "owner_id", 0):
                 return True
-            # Use the same cached role-based staff detection as moderation. Many servers
-            # give staff custom roles without Discord's built-in management permissions.
             return bool(isinstance(a, discord.Member) and self.is_staff(a))
 
         chunks = [t for t in (msg_text(m) for m in msgs if trusted(m)) if t]
@@ -824,8 +807,6 @@ class Mod:
             self._noquote.discard(message.id)
             return
         if message.id in self._noquote or rule.get("noquote"):
-            # the rule that would normally cover this is exempt (or an allowed word was just aimed at someone): still step in,
-            # but with generic wording and no quoted rule, so it can't quote a random one
             self._noquote.discard(message.id)
             rule = {**GENERIC_RULES.get(category, {"text": "be respectful"}), "n": 0, "noquote": True}
         sev, why = self._verdict.pop(message.id, (2, ""))
@@ -839,7 +820,6 @@ class Mod:
             return
 
         if category == "harassment" and sev <= 1:
-            # mild / probably joking: only a warning reaction. It becomes a real reminder if the person keeps at it.
             if perms.add_reactions:
                 try:
                     await message.add_reaction("\u26a0\ufe0f")
@@ -857,20 +837,17 @@ class Mod:
         except Exception:
             log.exception("couldn't log the rule break")
 
-        # every single flagged message gets a warning reaction, so spamming never looks ignored (and it doesn't spam the chat)
         if perms.add_reactions:
             try:
                 await message.add_reaction("\u26a0\ufe0f")
             except discord.HTTPException:
                 pass
 
-        # Pilot keeps moderation logging and warning reactions, but suppresses automatic chat replies.
         is_silent = silent if callable(silent) else lambda: bool(silent)
         if is_silent():
             log.info("Pilot mode: recorded %s violation by %s without sending an automatic reminder", category, author.id)
             return
 
-        # the full reminder + staff ping: at most once per 45s per person per rule type, and once per 10s per channel
         if not can_send:
             return
         if now - self._cool_user.get((gid, author.id, category), 0) < (20 if sev >= 3 else 45) or now - self._cool_chan.get(channel.id, 0) < 10:
