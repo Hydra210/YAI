@@ -962,6 +962,11 @@ async def _security(request, handler):
     except Exception as exc:
         log.warning("dashboard request failed (%s)", type(exc).__name__)
         response = web.json_response({"error": "Dashboard request failed."}, status=500)
+    if response.status >= 400:
+        diagnostics.record_external(
+            "dashboard", response.status, request.path,
+            headers=response.headers, body_kind="dashboard-response",
+        )
     response.headers["Cache-Control"] = "no-store"
     response.headers["Referrer-Policy"] = "no-referrer"
     response.headers["X-Content-Type-Options"] = "nosniff"
