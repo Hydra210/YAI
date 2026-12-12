@@ -2873,11 +2873,11 @@ async def _reply(message: discord.Message, roast: bool = False):
     sent = await send_reply(message, reply, files)
     if sent is None:  # the edit-trick guard cancelled this answer
         return
+    diagnostics.record_reply_success()
     stored_reply = MULTI_MESSAGE_RE.sub("\n", reply)
     await run(mem.add_message, sent.id, scope, message.channel.id, client.user.id, "yuki", stored_reply, True)
     STATS["replies"] += 1
     STATS["last_reply"] = time.time()
-    diagnostics.record_reply_success()
 
 
 async def handle_reply(message: discord.Message, roast: bool = False):
