@@ -59,7 +59,6 @@ def retry_delay(exc, attempt: int) -> float:
     if getattr(exc, "status", None) == 429:
         explicit = _retry_after_from_exception(exc)
         if explicit is not None:
-            # Do not retry before a server-supplied cooldown expires.
             return max(1.0, explicit)
     return min(900.0, 30.0 * (2 ** min(max(0, attempt - 1), 5)))
 
@@ -72,7 +71,6 @@ def is_permanent_auth_failure(exc) -> bool:
     headers = getattr(response, "headers", {}) or {}
     content_type = (_header(headers, "Content-Type") or "").lower()
     body = str(getattr(exc, "text", "") or "").lower()
-    # Cloudflare edge denials are transient restrictions, not invalid credentials.
     if "text/html" in content_type or "cloudflare" in body or "error 1015" in body:
         return False
     return True
