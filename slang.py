@@ -268,7 +268,6 @@ class Slang:
         if key in known or key in skipped or has_slur(term):
             return
 
-        # the model call took a while: make sure nothing changed meanwhile
         st = self.settings(gid)
         now = time.time()
         if (not st["enabled"] or self.channel_off(channel, gid)
