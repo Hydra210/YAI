@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="Media/thinking.gif" width="112" alt="Yuki thinking">
-
 # YUKI AI
+
+<img src="Media/thinking.gif" width="112" alt="Yuki thinking">
 
 ### Your server's AI companion.
 
