@@ -113,7 +113,6 @@ STAFF_NAME = re.compile(
     r"\b(owner|co-?owner|founder|admin(?:istrator)?|mod(?:erator)?|staff|helper|support|manager|head)\b", re.I
 )
 
-# ---- detectors (code only) ---------------------------------------------------------------------
 
 _LEET = str.maketrans(
     {
@@ -158,7 +157,6 @@ def is_shouting(text: str) -> bool:
     return len(letters) >= 20 and sum(c.isupper() for c in letters) / len(letters) >= 0.8
 
 
-# ---- per-server word lists: exceptions ("allow") and extra / only-these blocked words ("block") -------------
 
 MAX_WORDS = 40
 MAX_EXEMPT_CHANNELS = 50
@@ -256,7 +254,6 @@ class Mod:
         self._warned_perms: set[int] = set()
         self.is_bot_owner = lambda user_id: False  # bot.py swaps in the real check (OWNER_ID)
 
-    # ------------------------------------------------------------ fast memory helpers (RAM only)
 
     def settings(self, gid: int) -> dict:
         return {**DEFAULT_SETTINGS, **(self.mem.fast_get(gid, "settings") or {})}
@@ -444,7 +441,6 @@ class Mod:
     def rule_for(self, gid: int, category: str):
         return self.enforced(gid).get(category)
 
-    # ------------------------------------------------------------ roles
 
     def _roles_by_id(self, gid: int) -> dict:
         m = self._role_map.get(gid)
@@ -518,7 +514,6 @@ class Mod:
     def mark_roles_dirty(self, gid: int):
         self._roles_dirty.add(gid)
 
-    # ------------------------------------------------------------ staff ping
 
     def staff_ping(self, guild: discord.Guild):
         """(text, allowed role objects, allowed user objects). Prefers a pingable staff role, falls back to the owner."""
@@ -549,7 +544,6 @@ class Mod:
             return f"<@{guild.owner_id}>", [], [discord.Object(id=guild.owner_id)]
         return "", [], []
 
-    # ------------------------------------------------------------ rules
 
     @staticmethod
     def _public_readable(ch, guild) -> bool:
@@ -682,7 +676,6 @@ class Mod:
         self._next_rules[gid] = time.time() + (random.uniform(5, 45) if soon else random.uniform(4, 10) * 3600)
         self._roles_dirty.add(gid)
 
-    # ------------------------------------------------------------ fast block for the prompt
 
     def fast_block(self, gid: int) -> str:
         """What Yuki already knows about this server, put in every prompt (RAM only, no lookups)."""
@@ -734,7 +727,6 @@ class Mod:
             )
         return "\n".join(lines)[:2600] if len(lines) > 1 else ""
 
-    # ------------------------------------------------------------ detection (code only, zero tokens)
 
     def _targets(self, message: discord.Message):
         """(ids of the members this message is aimed at, whether it's aimed at Yuki himself)."""
@@ -828,7 +820,6 @@ class Mod:
             return None
         return cat
 
-    # ------------------------------------------------------------ enforcement
 
     async def _word_it(self, name: str, category: str, rule: dict, times: int, burst: int = 1, why: str = "", sev: int = 2) -> str:
         which = (
@@ -967,7 +958,6 @@ class Mod:
         except Exception:
             log.exception("couldn't save the rule reminder to memory")
 
-    # ------------------------------------------------------------ background loop
 
     async def loop(self):
         """Keeps rules and roles fresh. Rules are re-read at random times (every 4-10h), or soon after the rules channel changes."""
@@ -994,7 +984,6 @@ class Mod:
                     self._next_rules[g.id] = now + 900
                 await asyncio.sleep(2)
 
-    # ------------------------------------------------------------ /mod commands
 
     def can_admin(self, i: discord.Interaction) -> bool:
         """Server owner, an Administrator, or the bot's own owner. Only these can change who has access."""
