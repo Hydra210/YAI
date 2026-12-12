@@ -33,7 +33,7 @@ def _now():
 def _safe_route(route):
     path = getattr(route, "path", None) or getattr(route, "url", None) or "unknown"
     path = str(path).split("?", 1)[0]
-    # Remove accidental query strings, credentials and unusually long segments.
+
     try:
         parsed = urlsplit(path)
         path = parsed.path or path
@@ -109,7 +109,7 @@ def record_discord_error(route, exc, elapsed_ms):
     _status_counts[str(status or "unknown")] += 1
     _route_counts[name] += 1
     if status in (401, 403, 429):
-        # Discord's invalid-request threshold excludes shared-scope 429s.
+
         if not (status == 429 and scope == "shared"):
             _http_window.append((now, status, scope))
     _prune(now)

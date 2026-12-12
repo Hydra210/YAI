@@ -58,7 +58,7 @@
       image.src = parsed.href;
       image.addEventListener('error', () => { if (image.parentNode === node) node.textContent = initial; });
       node.replaceChildren(image);
-    } catch (_) { /* Keep the initial when an image URL is invalid. */ }
+    } catch (_) {  }
   }
   function copy(value) {
     return value && typeof value === 'object' ? JSON.parse(JSON.stringify(value)) : value;
@@ -109,7 +109,7 @@
         if (typeof body.error === 'string') detail = body.error;
         else if (typeof body.detail === 'string') detail = body.detail;
         else if (typeof body.message === 'string') detail = body.message;
-      } catch (_) { /* A response need not contain JSON. */ }
+      } catch (_) {  }
       const error = new Error(detail || `The server returned an error (${response.status}). Please try again.`);
       error.status = response.status;
       throw error;
@@ -197,7 +197,7 @@
         if (brandAvatar) brandAvatar.src = state.botAvatarUrl;
       }
     } catch (_) {
-      // A missing bot avatar must not prevent the dashboard from loading.
+     
     }
   }
   function loadWorkspaceBackdrop(guild) {
@@ -242,7 +242,7 @@
       image.addEventListener('load', () => image.classList.add('loaded'), { once: true });
       image.src = url.href;
     } catch (_) {
-      // Sign-in remains usable if the public avatar lookup is temporarily unavailable.
+     
     }
   }
   async function loadStatistics() {

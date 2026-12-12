@@ -156,8 +156,8 @@ def setup_pilot(app: web.Application, context) -> None:
     cookie = "yuki_pilot_session"
 
     def csrf_ok(request: web.Request) -> bool:
-        # Render terminates TLS before forwarding to aiohttp, so compare the
-        # canonical host and require HTTPS externally rather than trusting X-Forwarded-*.
+
+
         try:
             origin = urlsplit(request.headers.get("Origin", ""))
             local = request.host.split(":", 1)[0] in ("localhost", "127.0.0.1")
@@ -350,9 +350,9 @@ def setup_pilot(app: web.Application, context) -> None:
         cached = PEOPLE_CACHE.get(guild.id)
         if cached and time.monotonic() - cached[0] < PEOPLE_CACHE_TTL:
             return cached[1]
-        # Do not assume guild.members is complete: it can be empty/partial when
-        # startup chunking has not finished. Fetch the complete member list via
-        # Discord's member endpoint and cache it briefly for search requests.
+
+
+
         async with PEOPLE_FETCH_LOCK:
             cached = PEOPLE_CACHE.get(guild.id)
             if cached and time.monotonic() - cached[0] < PEOPLE_CACHE_TTL:
@@ -409,8 +409,8 @@ def setup_pilot(app: web.Application, context) -> None:
                 raise ValueError
         except Exception:
             return web.json_response({"error": "invalid user"}, status=400)
-        # Only allow people in a server shared with Yuki; resolve through the
-        # complete cached member list, not only the gateway's partial member cache.
+
+
         member = None
         try:
             for guild in client.guilds:
@@ -467,12 +467,12 @@ def setup_pilot(app: web.Application, context) -> None:
         rows = []
         try:
             if after_id is None:
-                # Discord returns newest-first by default. Reverse this page so the
-                # browser receives chronological messages ending at the real latest one.
+
+
                 page = [m async for m in channel.history(limit=limit)]
                 page.reverse()
             else:
-                # Incremental live-feed poll: only messages newer than the last ID.
+
                 page = [m async for m in channel.history(
                     limit=limit, after=discord.Object(id=after_id), oldest_first=True
                 )]

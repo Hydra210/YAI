@@ -46,21 +46,21 @@ def _normalise_sql(sql: str, params):
     raw = sql
     if "pg_advisory_xact_lock" in raw:
         return None, []
-    # SQLite/D1 has no row-level FOR UPDATE; each individual statement is atomic.
+
     sql = re.sub(r"\s+FOR\s+UPDATE\b", "", sql, flags=re.I)
     sql = re.sub(r"octet_length\s*\(\s*data\s*\)", "length(data)", sql, flags=re.I)
     params = list(params or ())
-    # Translate Postgres array membership to SQLite JSON1.
-    # Use an explicit scan so each array parameter is JSON encoded in order.
+
+
     pattern = re.compile(r"=\s*ANY\(\s*%s(?:\s*::\s*(?:bigint|text)\[\])?\s*\)", re.I)
     if pattern.search(sql):
         converted = []
         p_index = 0
         for match in pattern.finditer(sql):
-            # Parameter order is preserved by the original SQL; array expressions
-            # consume the next parameter at their location.
+
+
             converted.append(match)
-        # Rebuild and transform matching parameter values by position.
+
         pieces, last = [], 0
         for match in pattern.finditer(sql):
             pieces.append(sql[last:match.start()])
@@ -68,7 +68,7 @@ def _normalise_sql(sql: str, params):
             last = match.end()
         pieces.append(sql[last:])
         sql = "".join(pieces)
-        # The only array parameters in Yuki's statements are the matching ANY args.
+
         params = [json.dumps([str(v) for v in p], separators=(",", ":")) if isinstance(p, (list, tuple)) else p for p in params]
     sql = sql.replace("%s", "?")
     return sql, [_safe(p) for p in params]
@@ -130,9 +130,9 @@ class D1Cursor:
                         except ValueError:
                             pass
                     elif key == "scope" and value in {"0.0", "-0.0"}:
-                        # D1 can return numeric zero from a TEXT scope column as
-                        # "0.0". Normalize it so global facts (scope 0) are
-                        # available through fast_get(0) after a restart.
+
+
+
                         item[key] = 0
                 if key == "data" and isinstance(value, str):
                     try:

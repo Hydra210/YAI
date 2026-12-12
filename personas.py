@@ -91,7 +91,7 @@ class PersonaStore:
             except Exception:
                 if attempt == 2:
                     raise
-                self.pg = None  # force a reconnect on the next loop
+                self.pg = None
 
 
     def get(self, user_id: int) -> list[str]:
@@ -107,7 +107,7 @@ class PersonaStore:
                 )
             except Exception as e:
                 log.warning("couldn't load persona for %s (%s), using default", user_id, type(e).__name__)
-                return []  # not cached, so we retry next time
+                return []
             directives: list[str] = []
             if rows:
                 raw = rows[0][0]

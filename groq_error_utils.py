@@ -50,6 +50,6 @@ def safe_message(exc, limit: int = 220) -> str:
     message = details(exc)["message"] or ""
     message = re.sub(r"gsk_[A-Za-z0-9_-]+", "gsk_[REDACTED]", message)
     message = re.sub(r"(?i)\bBearer\s+\S+", "Bearer [REDACTED]", message)
-    # Groq may echo the rejected tool generation, which can contain user data.
+
     message = re.sub(r"(?is),?\s*['\"]?failed_generation['\"]?\s*:\s*.*$", ", failed_generation=[omitted]", message)
     return " ".join(message.split())[:max(40, int(limit))]

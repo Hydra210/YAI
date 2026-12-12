@@ -26,7 +26,7 @@ from d1db import Binary, RealDictCursor, connect
 
 log = logging.getLogger("yuki.memory")
 
-MAX_CHARS = 500  # per stored message
+MAX_CHARS = 500
 
 STOPWORDS = {
     "the", "and", "for", "that", "this", "with", "you", "your", "was", "were", "are", "but", "not",
@@ -141,15 +141,15 @@ class FactConflictError(ValueError):
 
 
 def _same_json(left, right):
-    # Unlike Python equality, JSON distinguishes true from 1. JSON object key
-    # ordering is not meaningful; arrays remain ordered.
+
+
     return json.dumps(left, sort_keys=True) == json.dumps(right, sort_keys=True)
 
 
 class Memory:
     def __init__(self, database_url: str = '', retention_days: int = 0, pool_max: int = 5):
-        # database_url is intentionally ignored; all persistent memory uses the
-        # authenticated Cloudflare D1 Worker configured in the service env.
+
+
         self.retention_days = 0
         self.optouts = {r['user_id'] for r in self._do(self._fetch('SELECT user_id FROM optouts'))}
         self.fast: dict[int, dict[str, Any]] = {}
@@ -491,9 +491,9 @@ class Memory:
 
     @staticmethod
     def _lock_facts_scope(cur, scope):
-        # Also coordinates Memory instances/processes using these writer methods,
-        # including missing rows which SELECT FOR UPDATE cannot lock.
-        # D1 has atomic statements; the process-local RLock serializes this bot's fact writers.
+
+
+
         return None
 
     def fast_set(self, scope, key, value):
@@ -572,8 +572,8 @@ class Memory:
                for k, v in expected.items()):
             raise ValueError("Invalid fact baseline.")
         expected = copy.deepcopy(expected)
-        # Serialize before any transaction so encoding failures cannot cause
-        # partial writes, and publish exactly the same JSON values to the cache.
+
+
         encoded = {key: json.dumps(value) for key, value in updates.items()}
         detached = {key: json.loads(value) for key, value in encoded.items()}
         with self._fast_write_lock:
@@ -596,14 +596,14 @@ class Memory:
                         cur.execute("UPDATE facts SET value = %s, updated = %s WHERE scope = %s AND key = %s",
                                     (value, now, scope, key))
                     else:
-                        # A non-cooperating writer can insert an absent row
-                        # between the read and write; never overwrite it.
+
+
                         cur.execute("INSERT INTO facts(scope, key, value, updated) VALUES (%s, %s, %s, %s) "
                                     "ON CONFLICT (scope, key) DO NOTHING", (scope, key, value, now))
                     if cur.rowcount != 1:
                         raise FactConflictError("Settings changed while saving; refresh and try again.")
-            # A connection failure at COMMIT can have an unknown outcome, so do
-            # not automatically retry and do not publish an unconfirmed cache.
+
+
             self._do(work, retries=0)
             self.fast[scope] = {**self.fast.get(scope, {}), **detached}
 
@@ -629,10 +629,10 @@ class Memory:
         def work(cur):
             cur.execute("DELETE FROM messages WHERE user_id = %s AND is_bot = 0", (user_id,))
             n = cur.rowcount
-            # their DM scope is private to them, so clear Yuki's side of it too
+
             cur.execute("DELETE FROM messages WHERE scope = %s", (-user_id,))
             cur.execute("DELETE FROM profiles WHERE user_id = %s", (user_id,))
-            # Explicit personal notes are also erased when the user invokes the existing forget command.
+
             cur.execute("DELETE FROM yuki_personal_memories WHERE user_id = %s", (user_id,))
             cur.execute("INSERT INTO optouts(user_id) VALUES (%s) ON CONFLICT DO NOTHING", (user_id,))
             return n

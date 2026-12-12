@@ -129,8 +129,8 @@ async def run_distributed(
         if isinstance(message, dict) and message.get("role") == "system"
         and _text_content(message.get("content"))
     )
-    # Keep the core identity/safety framing without sending a huge system prompt
-    # to every stage of the distributed job.
+
+
     system_context = original_system
     if len(system_context) > 4200:
         system_context = system_context[:3000] + "\n[nonessential system-prompt middle omitted]\n" + system_context[-1000:]

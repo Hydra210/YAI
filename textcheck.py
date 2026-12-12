@@ -32,14 +32,14 @@ _HOMOGLYPHS = str.maketrans(
     }
 )
 _INNER_LEET = {"0": "o", "1": "i", "3": "e", "4": "a", "5": "s", "7": "t", "@": "a", "$": "s", "!": "i", "|": "i", "+": "t"}
-_INNER_LEET_RE = re.compile(r"(?<=[a-z])[013457@$!|+](?=[a-z])")  # only INSIDE words, so "stupid!" stays "stupid!"
-_SPACED_LETTERS = re.compile(r"(?<![a-z0-9])((?:[a-z][ .\-_]){2,}[a-z])(?![a-z0-9])")  # "f u c k", "f.u.c.k"
+_INNER_LEET_RE = re.compile(r"(?<=[a-z])[013457@$!|+](?=[a-z])")
+_SPACED_LETTERS = re.compile(r"(?<![a-z0-9])((?:[a-z][ .\-_]){2,}[a-z])(?![a-z0-9])")
 _REPEATS = re.compile(r"([a-z])\1{2,}")
 
 
 def soft_norm(text: str) -> str:
     """Lowercase, drop mentions/emoji tags, undo lookalike letters and in-word leetspeak, squash fuuuuck -> fuuck."""
-    t = _MENTION_TOKEN.sub(" ", (text or "")[:4000])  # was 1000: anything after that was never checked
+    t = _MENTION_TOKEN.sub(" ", (text or "")[:4000])
     t = unicodedata.normalize("NFKD", t.lower())
     t = "".join(c for c in t if not unicodedata.combining(c))
     t = _ZERO_WIDTH.sub("", t).translate(_HOMOGLYPHS)
@@ -53,7 +53,7 @@ def _b(pattern: str) -> str:
     return rf"(?<![a-z0-9])(?:{pattern})(?![a-z0-9])"
 
 
-# vowels can be masked (f*ck, sh#t) and letters stretched (fuuuck): the text is already squashed by soft_norm
+
 
 _FUCK = r"f+(?:[u*#xv]+c*|c+)k+"
 _FUCKW = rf"{_FUCK}(?:ing|in|ed|er|ers|s|face|head|wit|boy)?"
@@ -70,7 +70,7 @@ _MOTHERFUCKER = rf"m+o+t+h+e+r+[\s\-_.]?{_FUCK}(?:er|ers|ing|in)?"
 _WHORE = r"w+h+[o*#]+r+e+s?"
 _SLUT = r"s+l+[u*#]+t+(?:s|ty)?"
 
-# kept rot13-encoded so the source file itself stays clean; they are decoded once at import
+
 _HATE_ROT13 = [
     "snttbg", "snt", "ergneq", "ergneqrq", "genaal", "xvxr", "puvax", "fcvp", "jrgonpx", "pbba", "tbbx", "gbjryurnq", "cnxv",
 ]
@@ -78,7 +78,7 @@ _HATE_WORDS = [codecs.decode(w, "rot13") for w in _HATE_ROT13]
 _HATE_RE = re.compile(
     _b("|".join("".join(f"{re.escape(c)}+" for c in w) + "s?" for w in _HATE_WORDS))
 )
-_HATE_IDIOM = re.compile(r"chink\s+in\s+(?:the|his|her|their|our|your|my)\b")  # "a chink in the armor"
+_HATE_IDIOM = re.compile(r"chink\s+in\s+(?:the|his|her|their|our|your|my)\b")
 
 _extra = [w.strip().lower() for w in os.getenv("MOD_EXTRA_BLOCKED", "").split(",") if w.strip()]
 _EXTRA_RE = re.compile(_b("|".join(re.escape(w) for w in _extra))) if _extra else None
@@ -225,7 +225,7 @@ def analyze_harassment(text: str, directed_ctx: bool = False) -> tuple[int, str]
         if order:
             bump(1, "told someone to shut up")
 
-    # lol / lmao / "love you" turn a hit down one notch (friends joke like this); repeating it turns it back up in the Mod
+
     if sev == 2 and (banter or _FRIENDLY.search(t)):
         sev, why = 1, why + " (probably joking)"
     return sev, why

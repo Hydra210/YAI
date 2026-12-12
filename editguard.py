@@ -27,10 +27,10 @@ from difflib import SequenceMatcher
 from moderation import _INVITE, has_slur
 from textcheck import _EMAIL, _PHONE, find_links, has_hate_slur, has_strong_swear
 
-WINDOW = float(os.getenv("EDIT_GUARD_WINDOW_SECONDS", "3600"))  # how long after answering an edit still counts (default 1 hour)
+WINDOW = float(os.getenv("EDIT_GUARD_WINDOW_SECONDS", "3600"))
 MAX_TRACKED = 3000
-MAX_JUDGES = 3  # how many times one message may be judged; edits past that count as a trick (stops edit-spamming to burn tokens)
-MIN_TYPO_WORD = 4  # only words this long may be "fixed" by a one-letter typo edit ("no" -> "so" flips the meaning, "recieve" -> "receive" doesn't)
+MAX_JUDGES = 3
+MIN_TYPO_WORD = 4
 ENABLED = os.getenv("EDIT_GUARD", "1").strip().lower() not in ("0", "false", "off", "no")
 
 CALLOUTS = [
@@ -44,7 +44,7 @@ CALLOUTS = [
     "bro really edited his message after i answered. deleted, nice try",
 ]
 
-CALLOUTS_BEFORE_ANSWER = [  # the edit landed while he was still thinking, so there is nothing to delete yet
+CALLOUTS_BEFORE_ANSWER = [
     "i saw you edit that. not answering it, nice try",
     "editing your message while i'm thinking? nice try, i'm not falling for it",
     "not gonna fall for the edit trick lol, nice try",
@@ -56,15 +56,15 @@ _WORD = re.compile(r"[^\W_]+", re.UNICODE)
 @dataclass
 class Entry:
     channel_id: int
-    original: str  # the raw text as it was when Yuki started answering
+    original: str
     created: float = field(default_factory=time.time)
     sent_ids: list = field(default_factory=list)
-    edited: bool = False  # judged a trick: don't send (more) answers to this message
+    edited: bool = False
     called_out: bool = False
-    reply_text: str = ""  # what Yuki answered (or is about to), so the judge can see what the edit would make look bad
-    judging: bool = False  # an edit of this message is being judged right now
+    reply_text: str = ""
+    judging: bool = False
     judged: int = 0
-    latest: str = ""  # the newest text seen while judging
+    latest: str = ""
 
 
 _tracked: dict[int, Entry] = {}
@@ -110,7 +110,7 @@ def is_real_change(before: str, after: str) -> bool:
             continue
         old, new = a[i1:i2], b[j1:j2]
         if tag != "replace" or len(old) != len(new):
-            return True  # a word was added or removed
+            return True
         for x, y in zip(old, new):
             if len(x) < MIN_TYPO_WORD or len(y) < MIN_TYPO_WORD or _osa(x, y) > 1 or x.isdigit() or y.isdigit():
                 return True
@@ -124,7 +124,7 @@ def _prune(now: float) -> None:
         return
     for k in [k for k, e in _tracked.items() if now - e.created > WINDOW]:
         del _tracked[k]
-    if len(_tracked) >= MAX_TRACKED:  # still full: drop the oldest quarter
+    if len(_tracked) >= MAX_TRACKED:
         for k, _ in sorted(_tracked.items(), key=lambda kv: kv[1].created)[: MAX_TRACKED // 4]:
             del _tracked[k]
 

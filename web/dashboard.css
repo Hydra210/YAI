@@ -250,8 +250,7 @@ a { color: inherit; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; } }
 
 
-/* Full-screen Yuki sign-in backdrop. The square avatar is enlarged and blurred
-   past the viewport edges so there are no empty side bars. */
+
 .topbar { position: sticky; top: 0; z-index: 50; background: rgba(0, 0, 0, .82); backdrop-filter: blur(16px); }
 .login-page {
   position: fixed;
@@ -344,7 +343,7 @@ a { color: inherit; }
   .login-backdrop img { transition: none; }
 }
 
-/* Selected-server artwork behind the dashboard workspace. */
+
 .app-shell { background: transparent; }
 .workspace { position: relative; isolation: isolate; }
 #workspace-content { position: relative; z-index: 1; }
@@ -382,7 +381,7 @@ a { color: inherit; }
   .workspace-backdrop img { transition: none; }
 }
 
-/* Keep the server navigation independently scrollable on desktop. */
+
 @media (min-width: 681px) {
   .sidebar {
     position: sticky;
@@ -421,7 +420,7 @@ a { color: inherit; }
 }
 
 
-/* Keep large server rule sets inside one contained scrolling region. */
+
 .rules-list {
   display: grid;
   gap: 12px;
@@ -440,7 +439,7 @@ a { color: inherit; }
   border-radius: 8px;
 }
 
-/* Essential-cookie notice; no analytics or advertising consent is requested. */
+
 .cookie-banner {
   position: fixed;
   z-index: 80;

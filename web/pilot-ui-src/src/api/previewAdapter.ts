@@ -40,7 +40,7 @@ function clone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
 }
 
-/** A local-only adapter. Every mutation stays inside this in-memory preview instance. */
+
 export function createPreviewAdapter(): PilotApi {
   const conversations = new Map<string, PilotMessage[]>([["yuki-pilot", clone(seedMessages)]]);
   let snapshot: PilotSnapshot = {
@@ -71,7 +71,7 @@ export function createPreviewAdapter(): PilotApi {
   return {
     async getSnapshot() { return clone(snapshot); },
     subscribeToUpdates(_conversationId: string, _onUpdate: (update: PilotUpdate) => void, _signal?: AbortSignal) {
-      // The standalone preview never pretends to poll a live API.
+     
       return () => undefined;
     },
     async listPeople(query) {

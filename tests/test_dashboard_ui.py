@@ -72,7 +72,7 @@ def test_rules_editor_has_read_only_sources_and_accessible_edit_controls():
     assert "clear the correction and guidance, choose “auto”, then save" in js
     assert "const updated = current.map((rule) => rule && rule.id === ruleId" in js
 
-    # Dynamic server-provided values go through the textContent helper, never HTML parsing.
+
     assert "node.textContent = String(text);" in js
     assert "innerHTML" not in js
     assert "el('p', 'rule-original', rule.text == null ? '' : rule.text)" in js

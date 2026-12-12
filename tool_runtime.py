@@ -59,9 +59,9 @@ def schema(available_skills: Iterable) -> dict:
                         "items": {
                             "type": "object",
                             "properties": {
-                                # Groq has intermittently rejected nested array-item enums
-                                # during tool-call validation. Keep the provider schema simple;
-                                # parse_request enforces this exact per-turn allow-list locally.
+
+
+
                                 "tool": {"type": "string"},
                                 "arguments": {
                                     "type": "object",

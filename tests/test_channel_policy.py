@@ -53,7 +53,7 @@ class ChannelPolicyTests(unittest.TestCase):
     def test_thread_matches_selected_parent_without_cached_parent(self):
         self.guild.channels.clear()
         self.assertFalse(self.allowed(["30"], self.missing_parent_thread))
-        # An uncached parent cannot reveal its category, so unrelated categories remain allowed.
+
         self.assertTrue(self.allowed(["20"], self.missing_parent_thread))
 
     def test_unrelated_selected_exclusions_do_not_block(self):

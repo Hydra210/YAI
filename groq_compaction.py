@@ -85,7 +85,7 @@ def compact_messages(messages, tools=None, output_tokens=0, budget=6500):
     system_index = 0 if items and items[0].get("role") == "system" else -1
     latest_user = max((i for i, message in enumerate(items) if message.get("role") == "user"), default=len(items) - 1)
     protected_start = min(latest_user, max(system_index + 1, len(items) - 6))
-    # Never begin the retained window halfway through a multi-tool response.
+
     while protected_start > system_index + 1 and items[protected_start].get("role") == "tool":
         protected_start -= 1
     while estimate_tokens(items, tools, output_tokens) > budget:
@@ -96,14 +96,14 @@ def compact_messages(messages, tools=None, output_tokens=0, budget=6500):
     if estimate_tokens(items, tools, output_tokens) > budget:
         _shorten_tool_results(items)
     if estimate_tokens(items, tools, output_tokens) > budget:
-        # Preserve system instructions' opening and closing sections; drop only the middle.
+
         if system_index == 0:
             content = items[0].get("content")
             if isinstance(content, str) and len(content) > 3000:
                 items[0]["content"] = content[:1800] + "\n[nonessential middle system-prompt detail omitted]\n" + content[-1000:]
     if estimate_tokens(items, tools, output_tokens) > budget:
-        # Large historical assistant/user payloads may be summarized structurally, but
-        # the newest message and all tool definitions remain untouched.
+
+
         for message in items[1:-1]:
             if message.get("role") == "tool":
                 continue

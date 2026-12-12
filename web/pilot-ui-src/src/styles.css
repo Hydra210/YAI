@@ -379,7 +379,7 @@ button:disabled { cursor: not-allowed; opacity: .43; }
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
 
-/* Live Pilot authentication gate */
+
 .pilot-auth-screen{min-height:100dvh;display:grid;place-items:center;padding:24px;background:radial-gradient(ellipse at 50% 0%,#242424 0%,#111 42%,#090909 100%);color:#f4f4f5}
 .pilot-auth-card{width:min(420px,100%);padding:32px;border:1px solid #343434;border-radius:18px;background:rgba(20,20,20,.96);box-shadow:0 28px 90px #0009;display:flex;flex-direction:column;gap:14px}
 .pilot-auth-icon{width:48px;height:48px;border-radius:14px;display:grid;place-items:center;background:#292929;color:#f4f4f5}
@@ -397,7 +397,7 @@ button:disabled { cursor: not-allowed; opacity: .43; }
 .guild-channel-group{margin:4px 0 10px}.guild-channel-heading{display:flex;align-items:center;gap:8px;padding:9px 10px 5px;color:#85868b;font-size:10px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;overflow:hidden;white-space:nowrap}.guild-icon-wrap{position:relative;display:block;width:20px;height:20px;flex:0 0 20px}.guild-channel-heading img,.guild-icon-fallback{position:absolute;inset:0;width:20px;height:20px;border-radius:7px;object-fit:cover}.guild-icon-fallback{display:grid;place-items:center;background:#404249;color:#ddd;font-size:8px;letter-spacing:0}.guild-channel-heading>span:last-child{overflow:hidden;text-overflow:ellipsis}.guild-category-group{margin-top:5px}.guild-category-heading{padding:6px 10px 3px;color:#858992;font-size:9px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mark-read-unavailable{cursor:default;opacity:.55}
 
-/* Discord-native Pilot shell: server rail, one server's channel tree, chat, member list. */
+
 :root {
   --bg: #313338;
   --surface: #2b2d31;

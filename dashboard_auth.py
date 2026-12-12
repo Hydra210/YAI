@@ -100,7 +100,7 @@ def _config():
     redirect = os.getenv("DISCORD_REDIRECT_URI", "").strip()
     try:
         p = urlsplit(redirect)
-        # No query, fragment, credentials, relative path, or open redirect.
+
         origin = _origin(f"{p.scheme}://{p.netloc}")
         if (not _ID_RE.fullmatch(client_id) or int(client_id) <= 0 or not secret or not origin
                 or p.path != "/dashboard/callback" or p.query or p.fragment
@@ -201,7 +201,7 @@ class _GuildView:
         self.default_role = next(role for role in roles if int(role.id) == int(guild.id))
 
     def __getattr__(self, name):
-        # Bound guild methods remain available to the settings/refresh adapter.
+
         return getattr(self._guild, name)
 
 
@@ -212,8 +212,8 @@ class _Dashboard:
         self.states = {}
         self.sessions = {}
         self.http = None
-        # Server discovery performs several live checks per guild. Keep the
-        # first load deliberately small; successful discovery is cached below.
+
+
         self.guild_semaphore = asyncio.Semaphore(2)
         self.statistics_cache = None
         self.statistics_cache_until = 0.0
@@ -245,7 +245,7 @@ class _Dashboard:
                             secure=bool(self.config and self.config.secure), samesite="Lax")
 
     def _delete_cookie(self, response, name):
-        # The same name/path must be used as on set; keep the prefix requirements.
+
         response.set_cookie(name, "", max_age=0, expires="Thu, 01 Jan 1970 00:00:00 GMT",
                             path="/", httponly=True,
                             secure=bool(self.config and self.config.secure), samesite="Lax")
@@ -271,8 +271,8 @@ class _Dashboard:
             raise _Unauthenticated()
 
     def _csrf(self, request, session):
-        # Require both a canonical Origin and an unpredictable per-session header.
-        # Referer/Host/X-Forwarded-* are intentionally not trusted as substitutes.
+
+
         header = request.headers.get("X-CSRF-Token", "")
         if (_origin(request.headers.get("Origin", "")) != self.config.origin
                 or not header or len(header) > 128
@@ -303,7 +303,7 @@ class _Dashboard:
                         try:
                             body = await resp.json(content_type=None)
                         except (aiohttp.ClientError, ValueError, TypeError, AttributeError):
-                            # Cloudflare restriction pages can be HTML, not Discord JSON.
+
                             pass
                         raw_retry = headers.get("Retry-After") or headers.get("X-RateLimit-Reset-After")
                         if raw_retry is None and isinstance(body, dict):
@@ -359,9 +359,9 @@ class _Dashboard:
                 )
                 raise _Unavailable() from None
 
-            # Retry once only when Discord gave us a short, explicit wait time.
-            # Longer waits and HTML/Cloudflare responses fail closed and leave a
-            # cooldown in place instead of repeatedly hammering the endpoint.
+
+
+
             if attempt == 0 and retry_delay is not None and retry_delay <= _RATE_LIMIT_INLINE_RETRY:
                 await asyncio.sleep(retry_delay)
                 continue
@@ -437,7 +437,7 @@ class _Dashboard:
             if int(next_after) <= int(after):
                 raise _Unavailable()
             after = next_after
-        # Never silently pretend the result is complete.
+
         raise _Unavailable()
 
     def _ready(self):
@@ -489,12 +489,12 @@ class _Dashboard:
                              asyncio.create_task(guild.fetch_roles())]
                     try:
                         fresh_guild, member, roles = await asyncio.gather(*tasks)
-                        # Use discord.py's raw HTTP method rather than Guild.fetch_channels(),
-                        # whose model converter rejects channel types unknown to this version.
-                        # discord.py 2.7 exposes the raw endpoint as
-                        # HTTPClient.get_all_guild_channels (not get_guild_channels).
-                        # Keep the response raw so newly introduced Discord channel
-                        # types cannot break authorization model conversion.
+
+
+
+
+
+
                         raw_fetch = getattr(getattr(client, "http", None), "get_all_guild_channels", None)
                         if callable(raw_fetch):
                             raw_channels = await raw_fetch(int(gid))
@@ -503,7 +503,7 @@ class _Dashboard:
                             channels = [_ChannelView(item) for item in raw_channels
                                         if isinstance(item, dict) and "id" in item]
                         else:
-                            # Lightweight test doubles may expose only the public Guild API.
+
                             channels = await guild.fetch_channels()
                         return fresh_guild, member, roles, channels
                     finally:
@@ -512,8 +512,8 @@ class _Dashboard:
                                 task.cancel()
                         await asyncio.gather(*tasks, return_exceptions=True)
             fresh_guild, member, roles, channels = await asyncio.wait_for(fetch_live(), timeout=_TIMEOUT)
-            # A changed guild owner in a lagging cache makes can_manage/can_admin
-            # unsafe; fail closed until the gateway cache catches up.
+
+
             if (int(fresh_guild.id) != int(gid) or int(member.id) != int(user_id)
                     or not getattr(fresh_guild, "owner_id", None)
                     or fresh_guild.owner_id != guild.owner_id
@@ -522,7 +522,7 @@ class _Dashboard:
                 raise _Unavailable()
             role_map = {int(role.id): role for role in roles}
             role_ids = {int(r) for r in member._roles}
-            role_ids.add(int(gid))  # @everyone
+            role_ids.add(int(gid))
             if not role_ids.issubset(role_map):
                 raise _Unavailable()
             member_roles = [role_map[r] for r in role_ids]
@@ -533,15 +533,15 @@ class _Dashboard:
                 perms = discord.Permissions.all()
             elif member.is_timed_out():
                 perms.value &= discord.Permissions._timeout_mask()
-            # Both independent live sources must agree on Discord permissions;
-            # user/role/bot-owner grants still flow through Mod.can_manage.
+
+
             if not oauth_guild["owner"]:
                 perms.value &= oauth_guild["permissions"]
             view = _MemberView(member, member_roles, perms)
             manager = self.context.mod.can_manage(SimpleNamespace(guild=guild, guild_id=guild.id, user=view))
-            # Some admins can change restricted fields even when the /mod
-            # access level is owner-only. The settings module separately checks
-            # manager vs administrator permissions for every individual field.
+
+
+
             if not (manager or oauth_guild["owner"] or perms.administrator):
                 raise _Forbidden()
             return _GuildView(guild, roles, channels), view
@@ -552,8 +552,8 @@ class _Dashboard:
         except (discord.Forbidden, discord.HTTPException, asyncio.TimeoutError):
             raise _Unavailable() from None
         except Exception as exc:
-            # Keep the denial fail-closed, but retain a traceback so unexpected
-            # Discord/cache state can be diagnosed without logging user tokens.
+
+
             log.exception("dashboard guild authorization failed (unexpected %s)",
                           type(exc).__name__)
             raise _Unavailable() from None
@@ -589,8 +589,8 @@ class _Dashboard:
     async def login(self, request):
         self._require_config()
         self._clean()
-        # Only the socket peer is authoritative. Forwarded headers and
-        # request.remote can be overridden by an untrusted client/middleware.
+
+
         transport = request.transport
         peername = transport.get_extra_info("peername") if transport else None
         try:
@@ -620,7 +620,7 @@ class _Dashboard:
         state = request.query.getall("state", [])
         code = request.query.getall("code", [])
         browser = request.cookies.get(self.state_cookie, "")
-        # Pop before any awaits, making state single-use even for a failed callback.
+
         item = self.states.pop(state[0], None) if len(state) == 1 and len(state[0]) <= 128 else None
         valid = (item and browser and len(browser) <= 128
                  and hmac.compare_digest(browser.encode(), item["browser"].encode()))
@@ -648,11 +648,11 @@ class _Dashboard:
             self._clean()
             if len(self.sessions) >= _LIMIT:
                 raise _Unavailable()
-            # Prevent session fixation and replace any old local session.
+
             self.sessions.pop(request.cookies.get(self.session_cookie, ""), None)
             key, csrf = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
-            # Keep the browser signed in for up to 30 days when Discord grants
-            # a refresh token; otherwise fall back to the access-token lifetime.
+
+
             lifetime = _SESSION_TTL if refresh_token else min(int(expires_in), _SESSION_TTL)
             if lifetime <= 0:
                 raise _Unavailable()
@@ -764,8 +764,8 @@ class _Dashboard:
             if not isinstance(key, str) or not key:
                 continue
             label = key_tag(index) if callable(key_tag) else f"groq key #{index + 1}"
-            # Register every configured organization for aggregate capacity, but
-            # only expose individually saved keys in the account-card grid.
+
+
             groq_monitor.register_key(key, label)
             all_labels.add(label)
             if source == "saved":
@@ -821,8 +821,8 @@ class _Dashboard:
                     return _guild_info(authorized)
                 except _Forbidden:
                     return None
-        # If Discord is unavailable for any candidate, return 503 instead of a
-        # misleading partial list. Revoked access/not-a-member is safely omitted.
+
+
         tasks = [asyncio.create_task(check(g)) for g in candidates]
         try:
             results = await asyncio.wait_for(asyncio.gather(*tasks), timeout=45)
@@ -870,8 +870,8 @@ class _Dashboard:
         return web.json_response(await dashboard_settings.get_settings(self.context, guild, member))
 
     async def update(self, request):
-        # Reject unverified clients before reading, then resolve fresh access
-        # after the entire body arrives (which can be arbitrarily delayed).
+
+
         _, session = self._session(request)
         self._csrf(request, session)
         if request.content_length is not None and request.content_length > _MAX_BODY:
@@ -953,8 +953,8 @@ async def _security(request, handler):
     except PermissionError:
         response = web.json_response({"error": "You do not have permission to change these settings."}, status=403)
     except ValueError as exc:
-        # Settings module validation messages are intended for clients, but cap
-        # length and do not reveal non-string/internal exception representations.
+
+
         message = str(exc)[:300] or "Invalid settings."
         response = web.json_response({"error": message}, status=400)
     except web.HTTPException as exc:

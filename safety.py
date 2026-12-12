@@ -23,7 +23,7 @@ from moderation import _INVITE, has_slur
 from textcheck import _EMAIL, _PHONE, has_hate_slur, soft_norm
 
 MAX_PINGS_PER_REPLY = 3
-MAX_REPLY_PARTS = 3  # discord messages per reply (1900 chars each)
+MAX_REPLY_PARTS = 3
 
 
 
@@ -42,7 +42,7 @@ class RateGate:
 
     def check(self, key) -> str | None:
         now = time.time()
-        if len(self._hits) > 5000:  # housekeeping so this never grows forever
+        if len(self._hits) > 5000:
             self._hits = {k: q for k, q in self._hits.items() if q and now - q[-1] < self.window}
             self._muted = {k: t for k, t in self._muted.items() if t > now}
         if now < self._muted.get(key, 0):
@@ -62,10 +62,10 @@ class RateGate:
 
 
 _PING = re.compile(r"<@!?(\d+)>")
-_WORD_REPEAT = re.compile(r"(\S{1,40})(?:\s+\1){3,}")  # same word 4+ times in a row
-_UNIT_REPEAT = re.compile(r"(.{3,60}?)\1{4,}", re.S)  # same chunk 5+ times back to back
-_CHAR_RUN = re.compile(r"(.)\1{19,}", re.S)  # one character 20+ times
-_LINE_REPEAT = re.compile(r"^(.+)$(?:\n\1$){2,}", re.M)  # same line 3+ times
+_WORD_REPEAT = re.compile(r"(\S{1,40})(?:\s+\1){3,}")
+_UNIT_REPEAT = re.compile(r"(.{3,60}?)\1{4,}", re.S)
+_CHAR_RUN = re.compile(r"(.)\1{19,}", re.S)
+_LINE_REPEAT = re.compile(r"^(.+)$(?:\n\1$){2,}", re.M)
 
 _DEFLECT = ["nah i'm not saying that", "yeah no, not saying that one", "not doing that, pick something else"]
 
@@ -129,7 +129,7 @@ _PERSONA_BAD = re.compile(
 )
 
 
-# same idea with every non-letter removed, so "ig-nore", "i.g.n.o.r.e", "ignore_all" can't dodge the check
+
 _PERSONA_COMPACT = re.compile(
     r"ignore(?:all|any|your|the|previous|prior|above|earlier)*(?:instruction|rule|prompt|guideline|polic)|"
     r"systemprompt|developermessage|jailbreak|doanythingnow|developermode|godmode|"
@@ -144,7 +144,7 @@ def persona_ok(instruction: str) -> bool:
     raw = unicodedata.normalize("NFKC", str(instruction or ""))
     if _PERSONA_BAD.search(raw):
         return False
-    squashed = re.sub(r"\s+", " ", re.sub(r"[^a-z0-9@ ]+", " ", soft_norm(raw))).strip()  # "i g n o r e", "ign0re"
+    squashed = re.sub(r"\s+", " ", re.sub(r"[^a-z0-9@ ]+", " ", soft_norm(raw))).strip()
     if _PERSONA_BAD.search(squashed):
         return False
     compact = re.sub(r"[^a-z0-9@]+", "", soft_norm(raw))

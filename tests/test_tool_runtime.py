@@ -30,7 +30,7 @@ class NativeToolRuntimeTests(unittest.TestCase):
         self.assertEqual(self.schema["function"]["name"], "yuki_tool")
         self.assertEqual(self.allowed, {"web_search", "get_server_info"})
         self.assertIn("query:string required", self.schema["function"]["description"])
-        # Keep provider-facing nested schemas portable; runtime still enforces the allow-list.
+
         self.assertNotIn("enum", self.schema["function"]["parameters"]["properties"]["steps"]["items"]["properties"]["tool"])
 
     def test_parses_ordered_batch(self):

@@ -39,14 +39,14 @@ def _env_float(name: str, default: float) -> float:
         return float(default)
 
 
-CHECK_CHANCE = _env_float("SLANG_CHANCE", 0.12)  # odds a normal message is even looked at. 0 turns the whole feature off for every server
-CHECK_COOLDOWN = _env_float("SLANG_CHECK_COOLDOWN_SECONDS", 30)  # min seconds between looks, per channel
-CHANNEL_COOLDOWN = _env_float("SLANG_CHANNEL_COOLDOWN_SECONDS", 600)  # min seconds between questions, per channel
-USER_COOLDOWN = _env_float("SLANG_USER_COOLDOWN_SECONDS", 1800)  # min seconds before he asks the same person again
-MAX_PER_DAY = int(_env_float("SLANG_MAX_PER_DAY", 8))  # questions per server per day
+CHECK_CHANCE = _env_float("SLANG_CHANCE", 0.12)
+CHECK_COOLDOWN = _env_float("SLANG_CHECK_COOLDOWN_SECONDS", 30)
+CHANNEL_COOLDOWN = _env_float("SLANG_CHANNEL_COOLDOWN_SECONDS", 600)
+USER_COOLDOWN = _env_float("SLANG_USER_COOLDOWN_SECONDS", 1800)
+MAX_PER_DAY = int(_env_float("SLANG_MAX_PER_DAY", 8))
 
 DEFAULT_SETTINGS = {"enabled": True, "off_channels": []}
-ANSWER_WINDOW = 15 * 60  # seconds people have to answer before he forgets he asked
+ANSWER_WINDOW = 15 * 60
 MAX_TERMS = 120
 MAX_SKIPPED = 150
 MAX_OFF_CHANNELS = 50
@@ -115,14 +115,14 @@ class Slang:
     def __init__(self, client, mem, llm, run, mod):
         self.client = client
         self.mem = mem
-        self.llm = llm  # async llm(messages, temperature=, max_tokens=) -> str
-        self.run = run  # async run(fn, *args): runs blocking db work in a thread
+        self.llm = llm
+        self.run = run
         self.mod = mod
-        self.pending: dict[int, dict] = {}  # his question's message id -> what he asked
+        self.pending: dict[int, dict] = {}
         self._check_last: dict[int, float] = {}
         self._ask_last: dict[int, float] = {}
         self._user_last: dict[tuple, float] = {}
-        self._daily: dict[int, tuple] = {}  # guild id -> (day number, questions asked)
+        self._daily: dict[int, tuple] = {}
         self._tasks: set = set()
 
 
@@ -221,7 +221,7 @@ class Slang:
         self._prune(now)
         ch = message.channel.id
         if any(p["channel_id"] == ch for p in self.pending.values()):
-            return False  # one open question per channel
+            return False
         if now - self._check_last.get(ch, 0) < CHECK_COOLDOWN or now - self._ask_last.get(ch, 0) < CHANNEL_COOLDOWN:
             return False
         if now - self._user_last.get((gid, message.author.id), 0) < USER_COOLDOWN or self._asked_today(gid) >= MAX_PER_DAY:
@@ -285,7 +285,7 @@ class Slang:
         if key in known or key in skipped or has_slur(term):
             return
 
-        # the model call took a while: make sure nothing changed meanwhile
+
         st = self.settings(gid)
         now = time.time()
         if (not st["enabled"] or self.channel_off(channel, gid)
@@ -302,7 +302,7 @@ class Slang:
                 return
             sent = await message.reply(question, mention_author=False, allowed_mentions=discord.AllowedMentions.none())
         except discord.HTTPException:
-            return  # message deleted, or he can't talk there
+            return
         self.pending[sent.id] = {
             "term": term, "user_id": message.author.id, "channel_id": channel.id, "guild_id": gid,
             "ts": now, "context": text[:300], "tries": 0, "busy": False,
@@ -310,7 +310,7 @@ class Slang:
         self._ask_last[channel.id] = now
         self._user_last[(gid, message.author.id)] = now
         self._count_today(gid)
-        await self.run(self.mem.fast_set, gid, "slang_skipped", (skipped + [key])[-MAX_SKIPPED:])  # never nags about the same word twice
+        await self.run(self.mem.fast_set, gid, "slang_skipped", (skipped + [key])[-MAX_SKIPPED:])
         await self.run(self.mem.add_message, sent.id, gid, channel.id, self.client.user.id, "yuki", question, True)
         log.info("slang: asked about %r in #%s", term, getattr(channel, "name", channel.id))
 
@@ -324,10 +324,10 @@ class Slang:
         qid, p, direct = None, None, False
         ref = message.reference
         if ref is not None and ref.message_id in self.pending:
-            qid, direct = ref.message_id, True  # anyone replying straight to his question can explain it
+            qid, direct = ref.message_id, True
             p = self.pending[qid]
         else:
-            for q, cand in self.pending.items():  # otherwise only the person he asked, in the same channel
+            for q, cand in self.pending.items():
                 if cand["channel_id"] == message.channel.id and cand["user_id"] == message.author.id:
                     qid, p = q, cand
                     break
@@ -346,7 +346,7 @@ class Slang:
         finally:
             p["busy"] = False
         if not meaning:
-            return False  # not an explanation ("idk", something else): the normal flow handles the message
+            return False
         self.pending.pop(qid, None)
         gid = p["guild_id"]
         if has_slur(meaning) or has_slur(p["term"]):
@@ -390,7 +390,7 @@ class Slang:
             name="slang",
             description="check slang Yuki learned; controls are in the web dashboard",
             guild_only=True,
-            default_permissions=None,  # same access policy as the moderation controls
+            default_permissions=None,
         )
 
         def allowed(i: discord.Interaction) -> bool:

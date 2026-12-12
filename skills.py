@@ -61,22 +61,22 @@ import pilot_control
 try:
     from PIL import Image, ImageDraw, ImageFont, ImageSequence
 
-    Image.MAX_IMAGE_PIXELS = 80_000_000  # Pillow's hard bomb guard; we apply a lower cap ourselves
+    Image.MAX_IMAGE_PIXELS = 80_000_000
     HAVE_PIL = True
 except ImportError:  # pragma: no cover
     HAVE_PIL = False
 
 log = logging.getLogger("yuki.skills")
 
-MAX_RESULT_CHARS = 2500          # per tool result sent back to the model
-SKILL_TIMEOUT = 45               # seconds per skill call
+MAX_RESULT_CHARS = 2500
+SKILL_TIMEOUT = 45
 MAX_IMAGE_BYTES = 15 * 1024 * 1024
 MAX_IMAGE_PIXELS = 40_000_000
 MAX_FRAMES = 150
-FRAME_PIXEL_BUDGET = 30_000_000  # width * height * frames, keeps RAM sane on a 512MB box
+FRAME_PIXEL_BUDGET = 30_000_000
 IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp")
-VISION = None  # bot.py sets this to: async def (jpeg_bytes, prompt) -> str. None = Yuki can't see images
-FONT_PATH = Path(__file__).with_name("fonts") / "Anton-Regular.ttf"  # OFL licensed, ships in the repo
+VISION = None
+FONT_PATH = Path(__file__).with_name("fonts") / "Anton-Regular.ttf"
 
 
 def _env_flag(name: str) -> bool:
@@ -97,16 +97,16 @@ class Ctx:
     channel_id: int
     user: Any
     member: discord.Member | None
-    mentions: dict = field(default_factory=dict)      # user id -> display name
-    attachments: list = field(default_factory=list)   # on the triggering message / /yuki option
+    mentions: dict = field(default_factory=dict)
+    attachments: list = field(default_factory=list)
     reply_to_id: int | None = None
     is_owner: bool = False
     file_limit: int = 8 * 1024 * 1024
-    files: list = field(default_factory=list)         # (filename, bytes) attached to the reply
-    personas: Any = None                               # PersonaStore (per-person standing instructions)
-    user_text: str = ""                                # what the person actually typed (used to spot pasted code)
-    status_message: Any = None                         # temporary GIF status message for the active reply
-    expand_tools: bool = False                         # set by list_skills: give the model every tool next round
+    files: list = field(default_factory=list)
+    personas: Any = None
+    user_text: str = ""
+    status_message: Any = None
+    expand_tools: bool = False
     _image: Any = None
     _image_searched: bool = False
     _file_attachment: Any = None
@@ -121,9 +121,9 @@ class Ctx:
             name = (getattr(attachment, "filename", "") or "").lower()
             if name.endswith(extensions):
                 return True
-            # Discord sometimes labels legitimate audio uploads with a generic or
-            # missing filename extension. For media lookups, trust its audio/video
-            # MIME type as an additional signal.
+
+
+
             if extensions == MEDIA_FILE_EXTS:
                 ctype = (getattr(attachment, "content_type", None) or "").lower()
                 return ctype.startswith(("audio/", "video/"))
@@ -170,7 +170,7 @@ class Ctx:
             return False
         return True
 
-    # --- permissions: only ever show people what they could already see themselves
+
 
     def can_view(self, channel) -> bool:
         if channel is None:
@@ -214,7 +214,7 @@ class Ctx:
                 return f"#{ch.name}"
         return "#dm" if self.scope < 0 else "#?"
 
-    # --- images
+
 
     async def find_image(self, scan_history: bool = True):
         """Image attachment: this message -> the message being replied to -> last few messages."""
@@ -249,13 +249,13 @@ class Ctx:
 
 
 AUDIO_VIDEO_EXTS = (
-    # Audio containers and codecs commonly uploaded to Discord.
+
     ".mp3", ".mp2", ".mpga", ".wav", ".wave", ".bwf", ".aif", ".aiff", ".aifc",
     ".m4a", ".m4b", ".m4p", ".m4r", ".mp4a", ".aac", ".adts", ".ogg", ".oga",
     ".opus", ".flac", ".fla", ".alac", ".caf", ".amr", ".awb", ".ac3", ".eac3",
     ".dts", ".ape", ".wv", ".wma", ".asf", ".ra", ".ram", ".au", ".snd", ".tta",
     ".tak", ".mpc", ".mka", ".3ga", ".3gp", ".mid", ".midi", ".weba",
-    # Video containers that may contain an audio stream to extract.
+
     ".mp4", ".m4v", ".mov", ".mkv", ".webm", ".avi", ".mpeg", ".mpg", ".m2v",
     ".mts", ".m2ts", ".ts", ".3g2", ".flv", ".wmv", ".vob", ".ogv",
 )
@@ -320,9 +320,9 @@ def schema(s: Skill) -> dict:
     }
 
 
-# Cheap keyword routing so the model only sees tool schemas when they might matter.
-# The "core" group is always offered (it's tiny): list_skills, the persona tools and the python fallback.
-# If nothing else matches, the model can call list_skills to discover and unlock every other tool.
+
+
+
 TRIGGERS = {
     "discord": re.compile(
         r"\b(who(?:'s| is| are)|whois|profile|account|joined|join date|server|guild|channels?|members?|"
@@ -403,7 +403,7 @@ def select_skills(text: str, ctx: Ctx) -> list[Skill]:
     if mode == "always":
         return usable
     groups = {g for g, rx in TRIGGERS.items() if rx.search(text or "")}
-    # Only expose tools for intents that actually need them. Casual chat gets no tool schemas.
+
     if any(is_image(a) or is_audio_video(a) for a in ctx.attachments):
         groups.add("media")
     return [s for s in usable if s.group in groups]
@@ -454,7 +454,7 @@ async def call_skill(ctx: Ctx, name: str, raw_args) -> str:
         result = await asyncio.wait_for(sk.fn(ctx, **args), SKILL_TIMEOUT)
     except asyncio.TimeoutError:
         return "that took too long, gave up"
-    except Exception as e:  # a broken skill must never take the reply down with it
+    except Exception as e:
         log.exception("skill %s crashed", name)
         return f"skill failed ({type(e).__name__})"
     return str(result)[:MAX_RESULT_CHARS]
@@ -712,7 +712,7 @@ async def read_channel(ctx: Ctx, channel: str = None, limit: int = 20):
     except discord.HTTPException as e:
         return f"discord wouldn't let me read it ({e.status})"
     out, used = [], 0
-    for m in msgs:  # newest first so the budget cuts the oldest, not the latest
+    for m in msgs:
         body = _msg_text(m).replace("\n", " ")[:220]
         if m.attachments:
             body += f" [+{len(m.attachments)} attachment(s)]"
@@ -750,7 +750,7 @@ async def get_server_rules(ctx: Ctx, offset: int = 0):
     offset = _int(offset, 0, 0, 100000)
     chans = _text_channels(ctx)
     picked, why = None, ""
-    rc = getattr(g, "rules_channel", None)  # community servers can officially mark one
+    rc = getattr(g, "rules_channel", None)
     if rc is not None and rc in chans:
         picked, why = rc, "the server's official rules channel"
     if picked is None:
@@ -788,7 +788,7 @@ async def get_server_rules(ctx: Ctx, offset: int = 0):
 
 async def _get_pins(ch, limit: int):
     res = ch.pins()
-    if hasattr(res, "__aiter__"):  # discord.py 2.6+ iterator (items wrap the message)
+    if hasattr(res, "__aiter__"):
         items = [x async for x in res]
     else:
         items = list(await res)
@@ -1067,7 +1067,7 @@ async def _load_image(ctx: Ctx):
 def _open(data: bytes):
     _need_pil()
     try:
-        im = Image.open(io.BytesIO(data))  # only reads the header, so the size is known before any pixels are decoded
+        im = Image.open(io.BytesIO(data))
     except Exception:
         raise ValueError("couldn't read that as an image")
     if im.width * im.height > MAX_IMAGE_PIXELS:
@@ -1406,14 +1406,14 @@ async def process_audio(ctx: Ctx, speed: float = 1.0, pitch: float = 1.0):
         return "that media file is over the 25 MB processing limit"
     original_name = getattr(att, "filename", "") or "audio"
     ext = Path(original_name).suffix.lower()
-    # A few clients provide a generic filename despite a valid audio MIME type.
-    # FFmpeg probes the file contents, so use a neutral suffix in that case.
+
+
     if ext not in MEDIA_FILE_EXTS:
         ext = ".media"
     stem = _safe_output_name(Path(original_name).stem, "audio")
-    # Rubber Band performs independent time-stretching and pitch-shifting with
-    # much better transient preservation than chaining multiple atempo filters.
-    # Some FFmpeg builds omit it, so retain a compatible fallback.
+
+
+
     filters = ["aresample=48000"]
     if speed != 1.0 or pitch != 1.0:
         filters.append(f"rubberband=tempo={speed:.6f}:pitch={pitch:.6f}")
@@ -1437,9 +1437,9 @@ async def process_audio(ctx: Ctx, speed: float = 1.0, pitch: float = 1.0):
             if "rubberband" not in detail.lower() or "no such filter" not in detail.lower():
                 return f"couldn't process that audio: {detail[:500]}"
 
-            # Fallback: change pitch by resampling, then correct duration with
-            # one combined tempo ratio. Split extreme ratios into supported
-            # atempo stages to avoid abrupt artifacts at the filter limits.
+
+
+
             fallback = ["aresample=48000"]
             if pitch != 1.0:
                 fallback += [f"asetrate={int(round(48000 * pitch))}", "aresample=48000"]
@@ -1578,7 +1578,7 @@ def _meme(data: bytes, filename: str, top: str, bottom: str, style: str, file_li
     im = _open(data)
     frames = _frames(im)
     w, h = im.size
-    if w > 1000:  # keep memes a sane size (and under the upload limit)
+    if w > 1000:
         nh = max(1, round(h * 1000 / w))
         frames = [(f.resize((1000, nh), Image.LANCZOS), d) for f, d in frames]
         w, h = 1000, nh
@@ -1895,7 +1895,7 @@ def validate_url(url: str) -> str:
     except ValueError:
         if host.lower() in ("localhost",) or host.lower().endswith((".local", ".internal", ".localhost")):
             raise ValueError("that address isn't on the public internet") from None
-    else:  # a literal ip skips dns, so check it here
+    else:
         if not _ip_ok(host):
             raise ValueError("that address isn't on the public internet")
     return host
@@ -1921,7 +1921,7 @@ async def fetch_public(url: str, *, max_bytes: int = MAX_FETCH_BYTES, hops: int 
 
     Every hop is re-validated, and the connection itself only accepts public addresses (see _public_resolver),
     so redirects and DNS tricks can't aim it at localhost, the cloud metadata address or other private hosts."""
-    attempt = 0  # a site that answers 403/429/406 gets retried with a different browser identity
+    attempt = 0
     for _ in range(hops + 1 + len(_BROWSER_UAS)):
         validate_url(url)
         import aiohttp
@@ -1990,9 +1990,9 @@ async def fetch_url(ctx: Ctx, url: str):
 
 
 
-SEARCH_RATE = (8, 600)  # (searches, seconds) per person; the owner is exempt
+SEARCH_RATE = (8, 600)
 _search_runs: dict = {}
-FETCH_RATE = (10, 600)  # (page loads, seconds) per person; otherwise Yuki is a free "visit this link" machine for anyone
+FETCH_RATE = (10, 600)
 _fetch_runs: dict = {}
 
 
@@ -2045,7 +2045,7 @@ def parse_ddg(body: str, limit: int = 5) -> list:
         if "uddg" in qs:
             link = qs["uddg"][0]
         if "duckduckgo.com/y.js" in link or not link.startswith("http"):
-            continue  # ads
+            continue
         snip = re.search(r'<a\s+[^>]*class="[^"]*result__snippet[^"]*"[^>]*>(.*?)</a>', chunk, re.S)
         out.append((_strip_tags(a.group(2)), link, _strip_tags(snip.group(1)) if snip else ""))
         if len(out) >= limit:
@@ -2057,7 +2057,7 @@ async def _search_ddg(query: str, recent: bool) -> list:
     url = f"https://html.duckduckgo.com/html/?q={quote_plus(query)}&kl=us-en" + ("&df=w" if recent else "")
     _final, _ctype, body = await fetch_public(url, max_bytes=300_000)
     results = parse_ddg(body)
-    if not results and recent:  # nothing from the last week, widen it
+    if not results and recent:
         _final, _ctype, body = await fetch_public(url.replace("&df=w", ""), max_bytes=300_000)
         results = parse_ddg(body)
     return results
@@ -2242,8 +2242,8 @@ async def web_search(ctx: Ctx, query: str, news: bool = False):
     serper = os.getenv("SERPER_API_KEY", "").strip()
     brave = os.getenv("BRAVE_API_KEY", "").strip()
     searx = os.getenv("SEARXNG_URL", "").strip()
-    # Tavily is the primary provider. Other configured API providers are backups;
-    # avoid HTML search scraping because shared hosting IPs are frequently blocked.
+
+
     backends = (
         ([("tavily", lambda: _search_tavily(key, q, bool(news)))] if key else [])
         + ([("google (serper)", lambda: _search_serper(serper, q, bool(news)))] if serper else [])
@@ -2280,9 +2280,9 @@ async def web_search(ctx: Ctx, query: str, news: bool = False):
 
 RUNNER_PATH = Path(__file__).with_name("sandbox_runner.py")
 PY_TIMEOUT = 20
-PY_RATE_LIMIT = (5, 600)  # (runs, seconds) per person; the owner is exempt
+PY_RATE_LIMIT = (5, 600)
 _py_runs: dict[int, collections.deque] = {}
-_py_slots = asyncio.Semaphore(2)  # at most two scripts running at once, whoever asked
+_py_slots = asyncio.Semaphore(2)
 
 
 def _squash(s: str) -> str:
@@ -2311,7 +2311,7 @@ def _rate_limited(ctx: Ctx) -> str | None:
     return None
 
 
-PY_MAX_OUTPUT = 1_000_000  # bytes of output after which the script is killed
+PY_MAX_OUTPUT = 1_000_000
 
 
 async def _drain(stream, kill, head_cap: int = 32_000, tail_cap: int = 8_000) -> tuple[bytes, bytes, bool]:

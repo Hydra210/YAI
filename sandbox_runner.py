@@ -31,7 +31,7 @@ try:
     resource.setrlimit(resource.RLIMIT_FSIZE, (8 * 1024 * 1024,) * 2)
     resource.setrlimit(resource.RLIMIT_NOFILE, (64, 64))
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-except Exception:  # not on linux / not allowed: the parent still enforces a wall clock timeout
+except Exception:
     pass
 
 
@@ -60,12 +60,12 @@ READ_ROOTS = _system_roots() | {WORK}
 READ_FILES = {"/dev/null", "/dev/zero", "/dev/urandom", "/dev/random"}
 WRITE_FILES = {"/dev/null"}
 
-# modules whose import is refused outright (the audit events would catch most uses anyway)
+
 BLOCKED_IMPORTS = {
     "ctypes", "_ctypes", "socket", "_socket", "ssl", "_ssl", "subprocess", "_posixsubprocess",
     "multiprocessing", "_multiprocessing", "pty", "resource",
 }
-# audit events that are always refused
+
 BLOCKED_PREFIXES = (
     "socket.", "subprocess.", "ctypes.", "os.system", "os.exec", "os.spawn", "os.posix_spawn",
     "os.fork", "os.forkpty", "os.kill", "os.killpg", "os.symlink", "os.link", "os.chown",
@@ -98,7 +98,7 @@ def _hook(event, args):
 
     if event == "open":
         path, mode, flags = args[0], args[1], args[2]
-        if isinstance(path, int):  # already-open fd (e.g. from os.open we saw earlier)
+        if isinstance(path, int):
             return
         p = _real(path)
         if _is_write_mode(mode, flags):
@@ -152,14 +152,14 @@ def main():
         source = f.read()
     code = compile(source, "main.py", "exec")
 
-    # make sure stuff the policy or tracebacks need is imported before the hook goes live
+
     import linecache  # noqa: F401
     import traceback
 
     if "PIL" in source:
-        # Pillow's plugins import subprocess (EPS) at load time. Load them now, before the policy exists, then make
-        # sure subprocess can't actually spawn anything: Popen is blocked by the audit event, and the C helper
-        # module stays un-importable (its import is refused) and unreachable from the subprocess module.
+
+
+
         try:
             from PIL import Image
 

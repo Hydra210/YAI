@@ -21,17 +21,17 @@ import discord
 import moderation
 import slang
 
-# These are request limits, not a limit in the /yukiban command.  In particular,
-# existing records are never truncated by a read or by changing another field.
+
+
 MAX_BANS = 10000
 MAX_NOTES = 15
 MAX_NOTE_LENGTH = 200
 MAX_RULE_ANNOTATIONS = 50
-MAX_RULE_EDITOR_ENTRIES = 75  # 25 current rules plus up to 50 unmatched saved annotations
+MAX_RULE_EDITOR_ENTRIES = 75
 MAX_RULE_CORRECTION_LENGTH = 500
 MAX_RULE_GUIDANCE_LENGTH = 1000
 _MAX_ID = (1 << 64) - 1
-_LOCKS = {}  # (event loop, memory instance identity, guild id) -> asyncio.Lock
+_LOCKS = {}
 
 _BOOL_SETTINGS = {
     "enabled": ("Auto moderation", "Watch chat for enforceable server rules."),
@@ -65,8 +65,8 @@ def _check_actor(context, guild, member):
         raise PermissionError("A current member of this server is required.")
     interaction = SimpleNamespace(guild=guild, guild_id=gid, user=member)
     manage = bool(context.mod.can_manage(interaction))
-    # Unlike can_admin, the dashboard deliberately does not elevate the bot's
-    # global owner unless they actually own this guild or have Administrator.
+
+
     perms = getattr(member, "guild_permissions", None)
     admin = bool(mid == getattr(guild, "owner_id", None) or
                  (perms and getattr(perms, "administrator", False)))
@@ -110,7 +110,7 @@ def _role_options(guild, selected=(), *, access=False):
             out.append(_option(value, role.name))
             seen.add(value)
     for value in selected:
-        # Missing roles can be removed, but never add @everyone to access.
+
         if value not in seen and not (access and value == str(guild.id)):
             out.append(_option(value, "Unavailable role (" + value + ")"))
             seen.add(value)
@@ -120,10 +120,10 @@ def _role_options(guild, selected=(), *, access=False):
 def _channel_options(guild, member, selected=()):
     out, seen = [], set()
     for channel in getattr(guild, "channels", ()):
-        # Do not disclose hidden channel names to delegated managers.  Existing
-        # hidden selections are represented as unavailable and can be removed.
-        # The auth layer supplies fresh role permissions; discord.py's usual
-        # permissions_for() instead reads potentially stale cached role objects.
+
+
+
+
         try:
             perms = member.guild_permissions
             if hasattr(perms, "value") and callable(getattr(channel, "overwrites_for", None)):
@@ -218,8 +218,8 @@ def _rules_view(mod, gid):
         options.append(_option(token, f"{rule['n']}. {rule['text']}"))
         matches = [i for i, e in enumerate(entries) if i not in matched and isinstance(e, dict) and mod._is_skipped(rule, [e])]
         if matches:
-            # Keep the original stored wording (and any future metadata) rather
-            # than replacing it merely because the parsed rule was rephrased.
+
+
             matched.add(matches[0])
             records[token] = copy.deepcopy(entries[matches[0]])
             selected.append(token)
@@ -382,8 +382,8 @@ def _sections(context, guild, member, manage, admin):
             _field("slang_forget_other", "Forget another asked word", "Enter an already asked word to let Yuki ask again; this also removes its definition if present.", "text", ""),
         ]})
     elif admin:
-        # Low-level slur exceptions and access policy remain administrator-only,
-        # even when the dashboard user has delegated moderation access.
+
+
         sections.append({"id": "words", "title": "Word filters", "description": "Administrator-only exceptions.", "fields": [_slur_field(mod.words(gid))]})
     if admin:
         access = mod.access(gid)
@@ -415,8 +415,8 @@ def _section_schema(context, guild, member, manage, admin, changes, expected):
         raise PermissionError("Your permission to change these settings has expired.")
     touched = {by_key[key]["id"] for key in changes}
     schema = {field["key"]: field for section in sections for field in section["fields"]}
-    # The frontend supplies original baseline values for every editable field
-    # in each changed section, not just the dirty fields.
+
+
     for section in sections:
         if section["id"] not in touched:
             continue
@@ -494,8 +494,8 @@ async def _resolve_new_member(guild, value, field, *, allow_bot):
         except Exception as exc:
             raise ValueError(f"{field}: unable to verify that {value} is a current server member.") from exc
     else:
-        # Lightweight test doubles may only implement get_member. Real Discord
-        # guilds have fetch_member and always take the live REST path above.
+
+
         getter = getattr(guild, "get_member", None)
         found = getter(uid) if callable(getter) else None
     if found is None or getattr(found, "id", None) != uid or getattr(getattr(found, "guild", None), "id", None) != guild.id:
@@ -563,8 +563,8 @@ def _rule_annotation_writes(value, spec, mod):
 
 
 async def _persist(context, gid, baseline, writes):
-    # If the caller disconnects, don't release our per-guild lock while the
-    # to_thread write is still running.
+
+
     task = asyncio.create_task(context.run(context.mem.fast_compare_and_update, gid, baseline, writes))
     try:
         await asyncio.shield(task)
@@ -610,8 +610,8 @@ async def update_settings(context, guild, member, changes, expected=None, reauth
         for section_id in touched:
             dependencies.update(_SECTION_FACTS[section_id])
         baseline = _fact_baseline(mem, gid, dependencies)
-        # Work on detached copies. All validation, including member resolution,
-        # occurs before the first write.
+
+
         writes = {}
         def obj(key):
             if key not in writes:
@@ -640,12 +640,12 @@ async def update_settings(context, guild, member, changes, expected=None, reauth
                     _id_string(value, key)
                     writes[key] = int(value)
                 else:
-                    # None has the same automatic-selection behavior as deletion.
+
                     writes[key] = None
             elif key in ("yuki_talk_channels", "exempt_channels", "slang_off_channels", "access_roles"):
                 if key == "yuki_talk_channels":
-                    # Every visible channel/category can be selected. Do not
-                    # borrow the unrelated moderation exemption cap here.
+
+
                     limit = len(spec["options"])
                 else:
                     limit = moderation.MAX_ACCESS if key == "access_roles" else (slang.MAX_OFF_CHANNELS if key == "slang_off_channels" else moderation.MAX_EXEMPT_CHANNELS)
@@ -716,8 +716,8 @@ async def update_settings(context, guild, member, changes, expected=None, reauth
                     raise ValueError(f"{key}: Yuki has not learned or asked about that word.")
                 learned.pop(term, None)
                 writes["slang_skipped"] = [s for s in skipped if s != term]
-        # Moving a word into one list removes it from the opposite list unless
-        # both lists were explicitly edited in the same dashboard save.
+
+
         if "words" in writes:
             data = writes["words"]
             if "words_allow" in changes and "words_block" not in changes:
@@ -734,7 +734,7 @@ async def update_settings(context, guild, member, changes, expected=None, reauth
         if (set(changes) & _ADMIN_KEYS and not admin_now) or (set(changes) - _ADMIN_KEYS and not manage_now):
             raise PermissionError("Your permission to change these settings has expired.")
         fresh_schema, _ = _section_schema(context, guild, member, manage_now, admin_now, changes, expected)
-        # Revalidate options against the freshly resolved guild and member.
+
         for key, value in changes.items():
             spec = fresh_schema[key]
             if spec["type"] == "select" and value not in {o["value"] for o in spec["options"]}:
@@ -757,7 +757,7 @@ async def refresh(context, guild, member, reauthorize=None):
     if not manage:
         raise PermissionError("You do not have access to the mod commands in this server.")
     async with _lock(context, guild.id):
-        # Resolve live membership/permissions only after waiting for the lock.
+
         guild, member, manage, _ = await _fresh_actor(context, guild, member, reauthorize)
         if not manage:
             raise PermissionError("You do not have access to the mod commands in this server.")
@@ -770,8 +770,8 @@ async def refresh(context, guild, member, reauthorize=None):
         except Exception as exc:
             raise RuntimeError("Roles were refreshed, but rules refresh failed. Please try again.") from exc
         context.mod._next_rules[guild.id] = time.time() + random.uniform(4, 10) * 3600
-        # refresh_rules returns human-readable strings that may include channel
-        # names. Never send the unfiltered string (including failure statuses).
+
+
         if isinstance(rules, str) and rules.startswith("read ") and " rules from #" in rules:
             return "Roles and rules refreshed."
         if isinstance(rules, str) and "hasn't changed, still " in rules:

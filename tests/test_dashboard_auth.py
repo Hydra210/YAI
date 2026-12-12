@@ -31,10 +31,10 @@ class Guild:
 
     def __init__(self):
         self.role_ids = [456]
-        self.role_permissions = 1 << 5  # MANAGE_GUILD
+        self.role_permissions = 1 << 5
         self.fetch_count = 0
         self.exists = True
-        self.channels = []  # Gateway cache, intentionally separate from REST.
+        self.channels = []
         self.live_channels = []
 
     async def fetch_member(self, uid):
@@ -208,7 +208,7 @@ async def test_oauth_cookie_and_browser_bound_single_use_state(env):
     q = parse_qs(urlsplit(response.headers["Location"]).query)
     cookie = response.headers["Set-Cookie"]
     assert "HttpOnly" in cookie and "SameSite=Lax" in cookie
-    # A different browser without the state cookie cannot complete this flow.
+
     other = TestClient(env.http.server, cookie_jar=aiohttp.CookieJar(unsafe=True))
     await other.start_server()
     bad = await other.get("/dashboard/callback", params={"state": q["state"][0], "code": "x"}, allow_redirects=False)
@@ -281,19 +281,19 @@ async def test_fresh_membership_and_permissions_are_rechecked_on_each_request(en
     h = await headers(env)
     url = "/dashboard/api/guilds/123"
     assert (await env.http.get(url)).status == 200
-    # Discord OAuth permission bitfield revoked even if cached/bot roles say yes.
+
     env.stub.guilds[0]["permissions"] = "0"
     assert (await env.http.put(url, headers=h, json={"changes": {"x": 1}, "expected": {"x": 0}})).status == 403
     assert not env.settings.writes
-    # Explicit role grant still works without Manage Server.
+
     env.mod.role_grants.add(456)
     assert (await env.http.put(url, headers=h, json={"changes": {"x": 1}, "expected": {"x": 0}})).status == 200
-    # Membership is always fetched and bot-side removal takes effect immediately.
+
     env.client.guild.exists = False
     assert (await env.http.put(url, headers=h, json={"changes": {"x": 2}, "expected": {"x": 1}})).status == 403
     assert len(env.settings.writes) == 1
     assert env.client.guild.fetch_count >= 4
-    # Client's guild list still has a stale entry but Discord membership list doesn't.
+
     env.stub.guilds.clear()
     result = await (await env.http.get("/dashboard/api/guilds")).json()
     assert result["guilds"] == []
@@ -309,8 +309,8 @@ async def test_guild_discovery_is_cached_for_15_minutes(env):
 
     upstream_calls = len(env.stub.calls)
     member_fetches = env.client.guild.fetch_count
-    # A repeated dashboard load should use its cached navigation list rather
-    # than re-fetching OAuth guilds and live permissions for every server.
+
+
     env.stub.guilds.clear()
     second = await env.http.get("/dashboard/api/guilds")
     assert second.status == 200
@@ -318,8 +318,8 @@ async def test_guild_discovery_is_cached_for_15_minutes(env):
     assert len(env.stub.calls) == upstream_calls
     assert env.client.guild.fetch_count == member_fetches
 
-    # The cached list is navigation only: selecting a server still checks live
-    # OAuth membership before exposing its settings.
+
+
     selected = await env.http.get("/dashboard/api/guilds/123")
     assert selected.status == 403
 
@@ -328,7 +328,7 @@ async def test_guild_discovery_is_cached_for_15_minutes(env):
 async def test_live_role_changes_and_user_grants(env):
     await login(env)
     url = "/dashboard/api/guilds/123"
-    env.client.guild.role_permissions = 0  # OAuth still reports Manage Server
+    env.client.guild.role_permissions = 0
     assert (await env.http.get(url)).status == 403
     env.mod.user_grants.add(10)
     assert (await env.http.get(url)).status == 200
@@ -342,7 +342,7 @@ async def test_live_role_changes_and_user_grants(env):
 async def test_admin_at_owner_only_access_gets_only_admin_settings(env):
     await login(env)
     env.mod.level = "owner"
-    env.client.guild.role_permissions = 1 << 3  # ADMINISTRATOR
+    env.client.guild.role_permissions = 1 << 3
     env.stub.guilds[0]["permissions"] = str(1 << 3)
     h = await headers(env)
     url = "/dashboard/api/guilds/123"
@@ -382,7 +382,7 @@ async def test_revocation_expiration_and_upstream_errors_fail_closed(env):
     env.stub.identity_valid = False
     assert (await env.http.get("/dashboard/api/guilds")).status == 401
     assert not env.dashboard.sessions
-    # Local expiry also invalidates the cookie, independent of Discord.
+
     env.stub.identity_valid = True
     await login(env)
     next(iter(env.dashboard.sessions.values()))["expires"] = time.monotonic() - 1
@@ -555,7 +555,7 @@ async def test_queued_admin_change_checks_current_field_authority(env):
                                         "expected": {"access_level": "owner"}}))
     try:
         await asyncio.wait_for(env.settings.started.wait(), timeout=2)
-        # Manager access remains, but this particular field needs Administrator.
+
         env.client.guild.role_permissions = 1 << 5
         env.stub.guilds[0]["permissions"] = str(1 << 5)
         env.settings.proceed.set()
@@ -606,7 +606,7 @@ async def test_update_accepts_10000_large_ids_and_bounds_streamed_body(env):
     h = await headers(env)
     url = "/dashboard/api/guilds/123"
     ids = [str(10**19 + i) for i in range(10_000)]
-    # The standard aiohttp app/runner limit is above the explicitly streamed cap.
+
     assert env.http.server.app._client_max_size >= auth._MAX_BODY
     response = await env.http.put(url, headers=h, json={"changes": {"yuki_server_bans": ids},
                                                        "expected": {"yuki_server_bans": []}})
@@ -614,7 +614,7 @@ async def test_update_accepts_10000_large_ids_and_bounds_streamed_body(env):
     assert env.settings.writes[-1][2]["yuki_server_bans"] == ids
     assert env.settings.expected[-1] == {"yuki_server_bans": []}
 
-    # Reject both declared oversized lengths and chunked bodies with no length.
+
     response = await env.http.put(url, headers={**h, "Content-Type": "application/json"},
                                   data=b" " * (auth._MAX_BODY + 1))
     assert response.status == 413
@@ -661,7 +661,7 @@ async def test_oauth_state_limit_is_per_actual_peer_and_global(monkeypatch, env)
         return SimpleNamespace(transport=Transport(peer), headers={"X-Forwarded-For": "203.0.113.5"})
 
     assert (await env.dashboard.login(request("192.0.2.1"))).status == 302
-    # An IPv4-mapped IPv6 peer is the same peer, not a new quota.
+
     with pytest.raises(web.HTTPTooManyRequests):
         await env.dashboard.login(request("::ffff:192.0.2.1"))
     assert (await env.dashboard.login(request("192.0.2.2"))).status == 302
@@ -688,7 +688,7 @@ async def test_snapshot_uses_live_channel_overwrites_and_roles(env):
                 return discord.PermissionOverwrite(view_channel=False)
             return discord.PermissionOverwrite()
 
-    env.client.guild.channels = [Channel(hidden=False)]  # Stale cache claims visible.
+    env.client.guild.channels = [Channel(hidden=False)]
     env.client.guild.live_channels = [Channel(hidden=True)]
 
     async def snapshot(context, guild, member):
@@ -723,7 +723,7 @@ async def test_statistics_lists_every_bot_guild_without_granting_dashboard_acces
     other.id = 456
     other.name = "Read-only server"
     env.client.guilds.append(other)
-    # This user has no OAuth-listed guilds, so the editable selector stays empty.
+
     env.stub.guilds.clear()
 
     remote_only = Guild()

@@ -44,8 +44,8 @@ def _channel_ids(guild, channel) -> set[int]:
     add(_get(channel, "category_id"))
     add(_get(channel, "parent_id"))
 
-    # For a thread, parent_id remains useful even when Discord has not cached
-    # its parent. A cached parent additionally exposes its category.
+
+
     parent = _get(channel, "parent")
     parent_id = _snowflake(_get(channel, "parent_id"))
     if parent is None and parent_id is not None and guild is not None:
@@ -64,7 +64,7 @@ def _channel_ids(guild, channel) -> set[int]:
         category = _get(parent, "category")
         add(_get(category, "id"))
 
-    # Some channel-like wrappers expose the category object but not its ID.
+
     category = _get(channel, "category")
     add(_get(category, "id"))
     return found
@@ -88,7 +88,7 @@ def conversation_allowed(mem, guild, channel) -> bool:
             return True
         selected = getter(guild_id, "yuki_talk_channels")
     except Exception:
-        # Storage/cache failures must not unexpectedly silence an established bot.
+
         return True
 
     if selected is None or selected == [] or selected == () or selected == "":
@@ -103,5 +103,5 @@ def conversation_allowed(mem, guild, channel) -> bool:
     try:
         return not bool(selected_ids & _channel_ids(guild, channel))
     except Exception:
-        # Only known exclusions should suppress conversation.
+
         return True

@@ -41,12 +41,12 @@ async def app(scope, receive, send):
     query = parse_qs((scope.get("query_string") or b"").decode("latin-1"))
 
     if path in ("/keys", "/keys.json"):
-        # same key status page as on Render. KEYS_PAGE_TOKEN (optional) works the same way: /keys?token=...
+
         token = (os.getenv("KEYS_PAGE_TOKEN") or "").strip()
         headers = {k.decode().lower(): v.decode("latin-1") for k, v in scope.get("headers", [])}
         given = headers.get("x-keys-token") or query.get("token", [""])[0]
         if path == "/keys.json":
-            if not token:  # no password set: the key status (real Groq requests, last 4 chars of each key) stays closed
+            if not token:
                 return await _send(send, 403, b'{"error": "set KEYS_PAGE_TOKEN first"}', "application/json")
             if not hmac.compare_digest(given.encode(), token.encode()):
                 return await _send(send, 401, b'{"error": "wrong token"}', "application/json")
@@ -62,7 +62,7 @@ async def app(scope, receive, send):
             report = None
         if report is None:
             return await _send(send, 503, b'{"error": "the bot is still starting, try again in a few seconds"}', "application/json")
-        # adding / removing keys from the page only works on Render (the bot's own web server), so no edit buttons here
+
         return await _send(send, 200, json.dumps({**report, "editable": False}).encode(), "application/json")
 
     if path in ("/", "/health"):
