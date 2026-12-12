@@ -71,7 +71,6 @@ MAX_CONCURRENT_REPLIES = int(os.getenv("MAX_CONCURRENT_REPLIES", "4"))
 MAX_TOOL_ROUNDS = 16
 MAX_CALLS_PER_ROUND = 4
 RESEARCH_REQUEST_DELAY_SECONDS = max(0.0, float(os.getenv("RESEARCH_REQUEST_DELAY_SECONDS", "1")))
-# One initial search plus up to three retries. Keep the configured value from reducing this safety floor.
 MAX_RESEARCH_ROUNDS = max(4, int(os.getenv("MAX_RESEARCH_ROUNDS", "4")))
 RESEARCH_SKILL_NAMES = {"web_search", "fetch_url"}
 MULTI_MESSAGE_MARKER = "\n<YUKI_NEXT_MESSAGE>\n"
