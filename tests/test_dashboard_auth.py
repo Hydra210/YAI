@@ -1,5 +1,6 @@
 """No external Discord calls: exercise the actual aiohttp routes with fakes."""
 import asyncio
+import json
 import logging
 import time
 from types import SimpleNamespace
@@ -299,6 +300,31 @@ async def test_fresh_membership_and_permissions_are_rechecked_on_each_request(en
 
 
 @pytest.mark.asyncio
+async def test_guild_discovery_is_cached_for_15_minutes(env):
+    await login(env)
+    first = await env.http.get("/dashboard/api/guilds")
+    assert first.status == 200
+    first_data = await first.json()
+    assert [guild["id"] for guild in first_data["guilds"]] == ["123"]
+
+    upstream_calls = len(env.stub.calls)
+    member_fetches = env.client.guild.fetch_count
+    # A repeated dashboard load should use its cached navigation list rather
+    # than re-fetching OAuth guilds and live permissions for every server.
+    env.stub.guilds.clear()
+    second = await env.http.get("/dashboard/api/guilds")
+    assert second.status == 200
+    assert (await second.json()) == first_data
+    assert len(env.stub.calls) == upstream_calls
+    assert env.client.guild.fetch_count == member_fetches
+
+    # The cached list is navigation only: selecting a server still checks live
+    # OAuth membership before exposing its settings.
+    selected = await env.http.get("/dashboard/api/guilds/123")
+    assert selected.status == 403
+
+
+@pytest.mark.asyncio
 async def test_live_role_changes_and_user_grants(env):
     await login(env)
     url = "/dashboard/api/guilds/123"
@@ -392,6 +418,38 @@ async def test_expired_state_is_rejected_without_token_exchange(env):
     response = await env.http.get("/dashboard/callback", params={"state": state, "code": "fake"}, allow_redirects=False)
     assert response.status == 400
     assert not any(call[1] == "/oauth2/token" for call in env.stub.calls)
+
+
+@pytest.mark.asyncio
+async def test_discord_retries_once_after_a_short_retry_after():
+    dashboard = auth._Dashboard(SimpleNamespace())
+
+    class Response:
+        def __init__(self, status, body, headers=None):
+            self.status = status
+            self.body = body
+            self.headers = headers or {}
+        async def __aenter__(self):
+            return self
+        async def __aexit__(self, *args):
+            return None
+        async def json(self, **kwargs):
+            return self.body
+
+    responses = [
+        Response(429, {"retry_after": 0.01, "global": False}, {"Retry-After": "0.01", "X-RateLimit-Scope": "user"}),
+        Response(200, {"ok": True}),
+    ]
+    calls = []
+    def request(*args, **kwargs):
+        calls.append((args, kwargs))
+        return responses.pop(0)
+    dashboard.http = SimpleNamespace(request=request)
+
+    started = time.monotonic()
+    assert await dashboard._discord("GET", "/users/@me") == {"ok": True}
+    assert len(calls) == 2
+    assert time.monotonic() - started >= 0.008
 
 
 @pytest.mark.asyncio
@@ -672,14 +730,18 @@ async def test_statistics_lists_every_bot_guild_without_granting_dashboard_acces
     remote_only.id = 789
     remote_only.name = "REST-only server"
 
+    inventory_calls = []
+    application_calls = []
     async def fetch_guilds(*, limit=None):
         assert limit is None
+        inventory_calls.append(True)
         for guild in (env.client.guild, other, remote_only):
             yield guild
     env.client.fetch_guilds = fetch_guilds
 
     async def application_request(route):
         assert route.path == "/applications/@me"
+        application_calls.append(True)
         return {
             "approximate_guild_count": 7,
             "approximate_user_install_count": 42,
@@ -697,6 +759,10 @@ async def test_statistics_lists_every_bot_guild_without_granting_dashboard_acces
         "user_installs": 42,
         "user_authorizations": 55,
     }
+    again = await env.http.get("/dashboard/api/statistics")
+    assert (await again.json()) == data
+    assert inventory_calls == [True]
+    assert application_calls == [True]
 
     editable = await env.http.get("/dashboard/api/guilds")
     assert editable.status == 200
@@ -751,10 +817,10 @@ async def test_bot_profile_exposes_only_a_discord_cdn_avatar(env):
         display_avatar=SimpleNamespace(url="https://cdn.discordapp.com/avatars/123/avatarhash.png")
     )
     response = await env.dashboard.bot_profile(SimpleNamespace())
-    assert await response.json() == {
+    assert json.loads(response.text) == {
         "avatar_url": "https://cdn.discordapp.com/avatars/123/avatarhash.png"
     }
 
     env.client.user.display_avatar.url = "https://example.com/tracker.png"
     response = await env.dashboard.bot_profile(SimpleNamespace())
-    assert await response.json() == {"avatar_url": None}
+    assert json.loads(response.text) == {"avatar_url": None}

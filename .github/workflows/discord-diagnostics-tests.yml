@@ -1,0 +1,31 @@
+name: Discord diagnostics tests
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "bot.py"
+      - "dashboard_auth.py"
+      - "diagnostics.py"
+      - "about.py"
+      - "tests/test_dashboard_auth.py"
+      - "tests/test_diagnostics.py"
+      - ".github/workflows/discord-diagnostics-tests.yml"
+
+jobs:
+  discord-diagnostics:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+      - name: Install project and test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pytest pytest-asyncio
+      - name: Compile Python sources
+        run: python -m compileall -q .
+      - name: Run dashboard and diagnostics tests
+        run: python -m pytest -q tests/test_dashboard_auth.py tests/test_diagnostics.py
