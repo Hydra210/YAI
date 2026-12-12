@@ -39,6 +39,7 @@ import safety
 import skills
 import tool_runtime
 import diagnostics
+import discord_startup
 from voice import build_chat_messages
 import pilot_control
 import slang
@@ -880,7 +881,8 @@ class YukiClient(discord.Client):
         self.http.request = traced_request
 
     async def setup_hook(self):
-        await start_web_server()
+        # The HTTP server is started before Discord login in main(), so Render's
+        # health check remains available during a Discord/Cloudflare cooldown.
         await self.tree.sync()
         self.learn_task = diagnostics.watch_task(asyncio.create_task(learner()), label="learner")
         self.mod_task = diagnostics.watch_task(asyncio.create_task(mod.loop()), label="moderation_loop")
@@ -3287,6 +3289,7 @@ async def on_error(event_method, *args, **kwargs):
 async def on_ready():
     presence["state"] = None  # re-send the activity after every (re)connect
     diagnostics.record_gateway("ready")
+    diagnostics.record_startup_ready()
     log.info("reactions: chance %.2f, cooldown %ss, %s", REACT_CHANCE, REACT_COOLDOWN, "model picks the emoji" if REACT_USE_AI else "keyword rules")
     log.info("logged in as %s (yuki is awake. barely.) using model %s, version %s", client.user, MODEL, about.VERSION)
 
@@ -3439,5 +3442,12 @@ async def on_guild_role_delete(role: discord.Role):
     mod.mark_roles_dirty(role.guild.id)
 
 
+async def main():
+    # Render must see an open port even if Discord rejects the first login.
+    await start_web_server()
+    diagnostics.record_startup_ready() if client.is_ready() else None
+    await discord_startup.run(client, DISCORD_TOKEN, diagnostics, log)
+
+
 if __name__ == "__main__":
-    client.run(DISCORD_TOKEN)
+    asyncio.run(main())
