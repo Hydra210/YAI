@@ -10,13 +10,9 @@
       {
         "role": "assistant",
         "content": "nah how did it manage that 💀"
-      },
-      {
-        "role": "user",
-        "content": "the buttons show up but nothing happens"
       }
     ],
-    "prompt": ""
+    "prompt": "the buttons are there but none of them do anything"
   },
   {
     "name": "correction",
