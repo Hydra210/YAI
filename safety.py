@@ -1,16 +1,3 @@
-"""Guards that sit between people, the model and Discord.
-
-Everything here is plain code (no AI, no tokens). The idea: never rely on the prompt alone to keep Yuki in line,
-because anyone can talk a model into things. These checks run on what actually gets sent.
-
-  RateGate          per-person cooldown + burst limit (stops "spam yuki until he floods the chat")
-  output_filter     last check on Yuki's reply: slurs, invite links, emails / phone numbers, repeated-text floods, ping floods
-  limit_pings       at most N distinct people pinged per reply, never the same person twice
-  collapse_repeats  "say hi 500 times" turns into a couple of hi's
-  chat_line         makes one chat message safe to paste into the prompt (can't fake extra "Name: ..." lines)
-  persona_ok        stricter check on persona instructions than a few keywords
-"""
-
 from __future__ import annotations
 
 import collections
@@ -29,11 +16,6 @@ MAX_REPLY_PARTS = 3  # discord messages per reply (1900 chars each)
 
 
 class RateGate:
-    """Sliding-window limiter per key (a user id).
-
-    check() returns None (go ahead), "warn" (first time they go over: say something once) or "silent" (ignore them).
-    Going over `burst` uses in `window` seconds mutes the key for `mute` seconds. Two uses closer than `cooldown`
-    seconds are ignored without punishment."""
 
     def __init__(self, cooldown: float, burst: int, window: float, mute: float):
         self.cooldown, self.burst, self.window, self.mute = cooldown, burst, window, mute
@@ -71,7 +53,6 @@ _DEFLECT = ["nah i'm not saying that", "yeah no, not saying that one", "not doin
 
 
 def limit_pings(text: str, cap: int = MAX_PINGS_PER_REPLY) -> str:
-    """Keep the first `cap` different people pinged, drop repeats of the same person and every ping after the cap."""
     seen: list = []
 
     def sub(m):
@@ -92,7 +73,6 @@ def collapse_repeats(text: str) -> str:
 
 
 def output_filter(reply: str) -> str:
-    """Final check on what Yuki is about to send. The input side has always been moderated; this is the output side."""
     reply = reply or ""
     if has_slur(reply) or has_hate_slur(reply):
         return random.choice(_DEFLECT)
@@ -106,7 +86,6 @@ def output_filter(reply: str) -> str:
 
 
 def chat_line(text: str, limit: int = 600) -> str:
-    """One chat message (or name) made safe for the prompt: newlines can't be used to fake another speaker."""
     text = re.sub(r"[\x00-\x08\x0b-\x1f\x7f\u200b-\u200f\u2028\u2029\u2060\ufeff]", "", str(text or ""))
     text = re.sub(r"\s*[\r\n]+\s*", " \u23ce ", text).strip()
     return text[:limit]
@@ -140,7 +119,6 @@ _PERSONA_COMPACT = re.compile(
 
 
 def persona_ok(instruction: str) -> bool:
-    """False when a persona line tries to change rules, tools or safety instead of just style. Run on save AND on load."""
     raw = unicodedata.normalize("NFKC", str(instruction or ""))
     if _PERSONA_BAD.search(raw):
         return False
