@@ -70,7 +70,6 @@ class Entry:
 _tracked: dict[int, Entry] = {}
 
 
-# ------------------------------------------------------------------------------------------------ comparing text
 
 
 def _fold(text: str) -> str:
@@ -118,7 +117,6 @@ def is_real_change(before: str, after: str) -> bool:
     return False
 
 
-# ------------------------------------------------------------------------------------------------ tracking
 
 
 def _prune(now: float) -> None:
