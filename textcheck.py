@@ -22,7 +22,6 @@ import os
 import re
 import unicodedata
 
-# ---------------------------------------------------------------------------------------------- normalizing
 
 _MENTION_TOKEN = re.compile(r"<(?:@[!&]?|#|a?:\w+:)\d*>?")
 _ZERO_WIDTH = re.compile("[\u200b-\u200f\u2060\ufeff\u00ad]")
@@ -54,7 +53,6 @@ def _b(pattern: str) -> str:
     return rf"(?<![a-z0-9])(?:{pattern})(?![a-z0-9])"
 
 
-# ---------------------------------------------------------------------------------------------- word shapes
 # vowels can be masked (f*ck, sh#t) and letters stretched (fuuuck): the text is already squashed by soft_norm
 
 _FUCK = r"f+(?:[u*#xv]+c*|c+)k+"
@@ -72,7 +70,6 @@ _MOTHERFUCKER = rf"m+o+t+h+e+r+[\s\-_.]?{_FUCK}(?:er|ers|ing|in)?"
 _WHORE = r"w+h+[o*#]+r+e+s?"
 _SLUT = r"s+l+[u*#]+t+(?:s|ty)?"
 
-# ---------------------------------------------------------------------------------------------- hate slurs (besides the n-word)
 # kept rot13-encoded so the source file itself stays clean; they are decoded once at import
 _HATE_ROT13 = [
     "snttbg", "snt", "ergneq", "ergneqrq", "genaal", "xvxr", "puvax", "fcvp", "jrgonpx", "pbba", "tbbx", "gbjryurnq", "cnxv",
@@ -94,7 +91,6 @@ def has_hate_slur(text: str) -> bool:
     return bool(_HATE_RE.search(t) or (_EXTRA_RE and _EXTRA_RE.search(t)))
 
 
-# ---------------------------------------------------------------------------------------------- swearing
 
 _SWEAR = re.compile(
     _b("|".join([_FUCKW, _SHIT, _BITCH, _CUNT, _ASSHOLE, _DICKHEAD, _SHITHEAD, _MOTHERFUCKER, _WHORE, _SLUT]))
@@ -105,7 +101,6 @@ def has_strong_swear(text: str) -> bool:
     return bool(_SWEAR.search(soft_norm(text)))
 
 
-# ---------------------------------------------------------------------------------------------- bullying / harassment
 
 _YOU = re.compile(_b(r"you+|u+|ya+|yu+|youre|ur|your|urself|yourself"))
 _FIRST = re.compile(_b(r"i|im|i'm|ive|i've|me|my|myself|we|our"))
@@ -236,7 +231,6 @@ def analyze_harassment(text: str, directed_ctx: bool = False) -> tuple[int, str]
     return sev, why
 
 
-# ---------------------------------------------------------------------------------------------- links and personal info
 
 _URL = re.compile(r"(?:https?://|www\.)[^\s<>()\"']+", re.IGNORECASE)
 _DEFAULT_LINK_ALLOW = [
