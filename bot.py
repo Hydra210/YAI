@@ -887,6 +887,7 @@ class YukiClient(discord.Client):
         self.learn_task = diagnostics.watch_task(asyncio.create_task(learner()), label="learner")
         self.mod_task = diagnostics.watch_task(asyncio.create_task(mod.loop()), label="moderation_loop")
         self.presence_task = diagnostics.watch_task(asyncio.create_task(presence_loop()), label="presence_loop")
+        self.outage_recovery_task = diagnostics.watch_task(asyncio.create_task(outage_recovery_loop()), label="outage_recovery")
 
 
 intents = discord.Intents.default()
@@ -1311,6 +1312,9 @@ FALLBACK_STATUSES = [
     "stuck in a loop", "being a tiny gremlin", "pretending to care", "yawning at 4pm", "dreaming of nothing",
 ]
 presence = {"last_talked": time.time(), "text": None, "changed_at": 0.0, "state": None, "recent": []}
+MAINTENANCE_NOTICE = "i’m currently down for maintenance and can’t reply right now. the issue has been detected and i’m waiting for the service to recover. please try again in a little bit."
+OUTAGE_FAILURE_THRESHOLD = max(2, int(os.getenv("OUTAGE_FAILURE_THRESHOLD", "3")))
+OUTAGE_PROBE_INTERVAL = max(60, int(os.getenv("OUTAGE_PROBE_INTERVAL_SECONDS", "120")))
 
 
 def mark_talked() -> None:
@@ -1363,6 +1367,19 @@ async def presence_loop():
     await client.wait_until_ready()
     while not client.is_closed():
         try:
+            outage = diagnostics.service_outage()
+            if outage["down"]:
+                want = (True, "down for maintenance")
+                if want != presence["state"]:
+                    await client.change_presence(
+                        status=discord.Status.dnd,
+                        activity=discord.CustomActivity(name="down for maintenance"),
+                    )
+                    presence["state"] = want
+                    presence["applied_at"] = time.time()
+                    log.critical("presence -> DND | down for maintenance")
+                await asyncio.sleep(15)
+                continue
             now = time.time()
             if presence["text"] is None or now - presence["changed_at"] >= STATUS_INTERVAL:
                 presence["text"] = await pick_status()
@@ -1385,6 +1402,56 @@ async def presence_loop():
         except Exception:
             log.exception("presence update failed, will retry")
         await asyncio.sleep(15)
+
+
+async def enter_maintenance(reason: str):
+    """Publish the outage state and force the bot into DND."""
+    changed = diagnostics.set_service_outage(True, reason)
+    if changed:
+        log.critical("Yuki entered maintenance mode after repeated reply failures: %s", reason)
+    if client.is_ready():
+        with contextlib.suppress(Exception):
+            await client.change_presence(
+                status=discord.Status.dnd,
+                activity=discord.CustomActivity(name="down for maintenance"),
+            )
+    presence["state"] = (True, "down for maintenance")
+    presence["applied_at"] = time.time()
+
+
+def note_reply_failure(reason: str):
+    """Trip maintenance mode only after several consecutive full-reply failures."""
+    if diagnostics.record_reply_failure(reason, threshold=OUTAGE_FAILURE_THRESHOLD):
+        spawn(enter_maintenance(reason))
+
+
+async def outage_recovery_loop():
+    """Probe the reply provider periodically and restore normal presence after recovery."""
+    await client.wait_until_ready()
+    while not client.is_closed():
+        await asyncio.sleep(OUTAGE_PROBE_INTERVAL)
+        if not diagnostics.service_outage()["down"] or not client.is_ready():
+            continue
+        try:
+            await asyncio.wait_for(
+                llm(
+                    [{"role": "user", "content": "Reply with only OK."}],
+                    temperature=0,
+                    max_tokens=3,
+                ),
+                timeout=30,
+            )
+        except Exception as exc:
+            log.warning("maintenance recovery check still failing (%s)", type(exc).__name__)
+            continue
+        diagnostics.set_service_outage(False)
+        diagnostics.record_reply_success()
+        presence["state"] = None
+        presence["text"] = None
+        presence["changed_at"] = 0
+        log.info("reply provider recovered; Yuki is leaving maintenance mode")
+        with contextlib.suppress(Exception):
+            await client.change_presence(status=discord.Status.online, activity=None)
 
 
 async def vision_describe(jpeg: bytes, prompt: str) -> str:
@@ -2733,6 +2800,11 @@ async def log_message(message: discord.Message):
 async def _reply(message: discord.Message, roast: bool = False):
     if pilot_control.is_active():
         return
+    if diagnostics.service_outage()["down"]:
+        with contextlib.suppress(Exception):
+            await message.reply(MAINTENANCE_NOTICE, mention_author=False,
+                                allowed_mentions=discord.AllowedMentions.none())
+        return
     if not channel_policy.conversation_allowed(mem, message.guild, message.channel):
         return
     scope = scope_of(message)
@@ -2805,6 +2877,7 @@ async def _reply(message: discord.Message, roast: bool = False):
     await run(mem.add_message, sent.id, scope, message.channel.id, client.user.id, "yuki", stored_reply, True)
     STATS["replies"] += 1
     STATS["last_reply"] = time.time()
+    diagnostics.record_reply_success()
 
 
 async def handle_reply(message: discord.Message, roast: bool = False):
@@ -2842,13 +2915,22 @@ async def handle_reply(message: discord.Message, roast: bool = False):
         STATS["timeouts"] += 1
         log.error("reply timed out after %ss in channel %s", REPLY_TIMEOUT, cid)
         if not roast:
+            note_reply_failure("conversational reply timed out")
             with contextlib.suppress(Exception):
                 await pacing.pace(message.guild.id if message.guild else None)
                 if not pilot_control.is_active() and channel_policy.conversation_allowed(mem, message.guild, message.channel):
-                    await message.reply("my brain lagged out, try again", mention_author=False)
-    except Exception:
+                    notice = MAINTENANCE_NOTICE if diagnostics.service_outage()["down"] else "my brain lagged out, try again"
+                    await message.reply(notice, mention_author=False,
+                                        allowed_mentions=discord.AllowedMentions.none())
+    except Exception as exc:
         STATS["errors"] += 1
+        if not roast:
+            note_reply_failure(type(exc).__name__)
         log.exception("reply failed in channel %s", cid)
+        if not roast and diagnostics.service_outage()["down"]:
+            with contextlib.suppress(Exception):
+                await message.reply(MAINTENANCE_NOTICE, mention_author=False,
+                                    allowed_mentions=discord.AllowedMentions.none())
     finally:
         channel_waiting[cid] = max(0, channel_waiting.get(cid, 1) - 1)
         if not channel_waiting[cid]:
@@ -2994,6 +3076,8 @@ async def yuki_command(interaction: discord.Interaction, question: str, image: d
     denied = yuki_ban_reason(interaction.user.id, interaction.guild_id)
     if denied:
         return await interaction.response.send_message(denied, ephemeral=True)
+    if diagnostics.service_outage()["down"]:
+        return await interaction.response.send_message(MAINTENANCE_NOTICE, ephemeral=True)
     if not is_owner(interaction.user.id):
         gate = reply_gate.check(interaction.user.id)
         if gate:
@@ -3025,7 +3109,13 @@ async def yuki_command(interaction: discord.Interaction, question: str, image: d
         reply, files = await _slash_ask()
     except asyncio.TimeoutError:
         STATS["timeouts"] += 1
-        reply, files = "my brain lagged out, try again", []
+        note_reply_failure("slash-command reply timed out")
+        reply, files = (MAINTENANCE_NOTICE if diagnostics.service_outage()["down"] else "my brain lagged out, try again"), []
+    except Exception as exc:
+        STATS["errors"] += 1
+        note_reply_failure(type(exc).__name__)
+        log.exception("slash-command reply failed")
+        reply, files = (MAINTENANCE_NOTICE if diagnostics.service_outage()["down"] else TOOL_FAIL_REPLY), []
     finally:
         channel_waiting[lock_key] = max(0, channel_waiting.get(lock_key, 1) - 1)
         if not channel_waiting[lock_key]:
@@ -3053,6 +3143,7 @@ async def yuki_command(interaction: discord.Interaction, question: str, image: d
     await run(mem.add_message, sent.id, scope, channel_key, client.user.id, "yuki", reply, True)
     STATS["replies"] += 1
     STATS["last_reply"] = time.time()
+    diagnostics.record_reply_success()
 
 
 @client.tree.command(name="meme", description="put text on an image or gif")
@@ -3330,6 +3421,11 @@ async def on_message(message: discord.Message):
                     spawn(mod.enforce(message, broken, silent=pilot_control.is_active))
             except Exception:
                 log.exception("rule check failed")
+        return
+    if diagnostics.service_outage()["down"] and (message.guild is None or should_respond(message)):
+        with contextlib.suppress(Exception):
+            await message.reply(MAINTENANCE_NOTICE, mention_author=False,
+                                allowed_mentions=discord.AllowedMentions.none())
         return
     try:
         await log_message(message)
