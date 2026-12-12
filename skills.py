@@ -96,9 +96,6 @@ class Ctx:
             name = (getattr(attachment, "filename", "") or "").lower()
             if name.endswith(extensions):
                 return True
-            # Discord sometimes labels legitimate audio uploads with a generic or
-            # missing filename extension. For media lookups, trust its audio/video
-            # MIME type as an additional signal.
             if extensions == MEDIA_FILE_EXTS:
                 ctype = (getattr(attachment, "content_type", None) or "").lower()
                 return ctype.startswith(("audio/", "video/"))
@@ -143,7 +140,6 @@ class Ctx:
             return False
         return True
 
-    # --- permissions: only ever show people what they could already see themselves
 
     def can_view(self, channel) -> bool:
         if channel is None:
@@ -186,7 +182,6 @@ class Ctx:
                 return f"#{ch.name}"
         return "#dm" if self.scope < 0 else "#?"
 
-    # --- images
 
     async def find_image(self, scan_history: bool = True):
         if self._image is not None:
@@ -220,13 +215,11 @@ class Ctx:
 
 
 AUDIO_VIDEO_EXTS = (
-    # Audio containers and codecs commonly uploaded to Discord.
     ".mp3", ".mp2", ".mpga", ".wav", ".wave", ".bwf", ".aif", ".aiff", ".aifc",
     ".m4a", ".m4b", ".m4p", ".m4r", ".mp4a", ".aac", ".adts", ".ogg", ".oga",
     ".opus", ".flac", ".fla", ".alac", ".caf", ".amr", ".awb", ".ac3", ".eac3",
     ".dts", ".ape", ".wv", ".wma", ".asf", ".ra", ".ram", ".au", ".snd", ".tta",
     ".tak", ".mpc", ".mka", ".3ga", ".3gp", ".mid", ".midi", ".weba",
-    # Video containers that may contain an audio stream to extract.
     ".mp4", ".m4v", ".mov", ".mkv", ".webm", ".avi", ".mpeg", ".mpg", ".m2v",
     ".mts", ".m2ts", ".ts", ".3g2", ".flv", ".wmv", ".vob", ".ogv",
 )
@@ -291,9 +284,6 @@ def schema(s: Skill) -> dict:
     }
 
 
-# Cheap keyword routing so the model only sees tool schemas when they might matter.
-# The "core" group is always offered (it's tiny): list_skills, the persona tools and the python fallback.
-# If nothing else matches, the model can call list_skills to discover and unlock every other tool.
 TRIGGERS = {
     "discord": re.compile(
         r"\b(who(?:'s| is| are)|whois|profile|account|joined|join date|server|guild|channels?|members?|"
@@ -372,7 +362,6 @@ def select_skills(text: str, ctx: Ctx) -> list[Skill]:
     if mode == "always":
         return usable
     groups = {g for g, rx in TRIGGERS.items() if rx.search(text or "")}
-    # Only expose tools for intents that actually need them. Casual chat gets no tool schemas.
     if any(is_image(a) or is_audio_video(a) for a in ctx.attachments):
         groups.add("media")
     return [s for s in usable if s.group in groups]
@@ -1369,14 +1358,9 @@ async def process_audio(ctx: Ctx, speed: float = 1.0, pitch: float = 1.0):
         return "that media file is over the 25 MB processing limit"
     original_name = getattr(att, "filename", "") or "audio"
     ext = Path(original_name).suffix.lower()
-    # A few clients provide a generic filename despite a valid audio MIME type.
-    # FFmpeg probes the file contents, so use a neutral suffix in that case.
     if ext not in MEDIA_FILE_EXTS:
         ext = ".media"
     stem = _safe_output_name(Path(original_name).stem, "audio")
-    # Rubber Band performs independent time-stretching and pitch-shifting with
-    # much better transient preservation than chaining multiple atempo filters.
-    # Some FFmpeg builds omit it, so retain a compatible fallback.
     filters = ["aresample=48000"]
     if speed != 1.0 or pitch != 1.0:
         filters.append(f"rubberband=tempo={speed:.6f}:pitch={pitch:.6f}")
@@ -1400,9 +1384,6 @@ async def process_audio(ctx: Ctx, speed: float = 1.0, pitch: float = 1.0):
             if "rubberband" not in detail.lower() or "no such filter" not in detail.lower():
                 return f"couldn't process that audio: {detail[:500]}"
 
-            # Fallback: change pitch by resampling, then correct duration with
-            # one combined tempo ratio. Split extreme ratios into supported
-            # atempo stages to avoid abrupt artifacts at the filter limits.
             fallback = ["aresample=48000"]
             if pitch != 1.0:
                 fallback += [f"asetrate={int(round(48000 * pitch))}", "aresample=48000"]
@@ -2188,8 +2169,6 @@ async def web_search(ctx: Ctx, query: str, news: bool = False):
     serper = os.getenv("SERPER_API_KEY", "").strip()
     brave = os.getenv("BRAVE_API_KEY", "").strip()
     searx = os.getenv("SEARXNG_URL", "").strip()
-    # Tavily is the primary provider. Other configured API providers are backups;
-    # avoid HTML search scraping because shared hosting IPs are frequently blocked.
     backends = (
         ([("tavily", lambda: _search_tavily(key, q, bool(news)))] if key else [])
         + ([("google (serper)", lambda: _search_serper(serper, q, bool(news)))] if serper else [])
