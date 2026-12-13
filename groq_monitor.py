@@ -302,7 +302,7 @@ def record_response(key: str, model: str, headers, usage, key_label: str, status
     if token_reset is not None:
         state["tokens_reset_s"] = token_reset
     if request_limit is not None:
-        state["request_limit"] = request_limit  # Groq header is requests/day, not RPM.
+        state["request_limit"] = request_limit
     if request_remaining is not None:
         current_requests = state["requests_remaining"]
         state["requests_remaining"] = request_remaining if current_requests is None else min(current_requests, request_remaining)
