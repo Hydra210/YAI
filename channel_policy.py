@@ -1,14 +1,7 @@
-"""Guild channel exclusion policy for Yuki's conversational outputs.
-
-The dashboard stores excluded Discord channel/category IDs in the existing
-``yuki_talk_channels`` fact for backward compatibility. Missing, empty, or
-wholly malformed values leave conversation enabled everywhere.
-"""
 from __future__ import annotations
 
 
 def _snowflake(value) -> int | None:
-    """Normalize a Discord ID without trusting malformed persisted values."""
     if isinstance(value, bool):
         return None
     if isinstance(value, int):
@@ -32,7 +25,6 @@ def _get(obj, name):
 
 
 def _channel_ids(guild, channel) -> set[int]:
-    """Collect IDs identifying this channel, its category and thread parent."""
     found: set[int] = set()
 
     def add(value):
@@ -68,12 +60,6 @@ def _channel_ids(guild, channel) -> set[int]:
 
 
 def conversation_allowed(mem, guild, channel) -> bool:
-    """Return whether Yuki may produce conversational output in ``channel``.
-
-    DMs (no guild) are always allowed. Guilds with no valid selected IDs keep
-    the legacy allow-all behavior. A selected excluded ID matches the current
-    channel, its category, a thread's parent channel, or that parent's category.
-    """
     if guild is None:
         return True
     guild_id = _snowflake(_get(guild, "id")) or _snowflake(guild)
