@@ -463,7 +463,7 @@ class _Dashboard:
                 raise _Unavailable()
             role_map = {int(role.id): role for role in roles}
             role_ids = {int(r) for r in member._roles}
-            role_ids.add(int(gid))  # @everyone
+            role_ids.add(int(gid))
             if not role_ids.issubset(role_map):
                 raise _Unavailable()
             member_roles = [role_map[r] for r in role_ids]

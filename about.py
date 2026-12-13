@@ -5,7 +5,6 @@ VERSION = "1.25.4"
 VERSION_DATE = "2026-12-12"
 VERSION_NOTE = "automatic critical-outage detection and maintenance mode"
 
-# newest first. "date" may be empty if you don't know it.
 CHANGELOG = [
     {"version": "1.25.4", "date": "2026-12-12", "title": "automatic outage detection",
      "changes": [
@@ -278,7 +277,6 @@ def version_line() -> str:
 
 
 def format_changelog(count: int = 1, limit: int = 2300) -> str:
-    """The newest `count` versions as plain text for Yuki (or for /about)."""
     count = max(1, min(int(count or 1), len(CHANGELOG)))
     parts = [f"current version: {version_line()}"]
     for e in CHANGELOG[:count]:
@@ -293,6 +291,5 @@ def about_text(topic: str | None = None, limit: int = 2300) -> str:
         return f"{ABOUT[t]}\n\n(version {VERSION})"[:limit]
     if t == "version":
         return version_line()
-    # no topic / "all": the short tour
     keys = ("overview", "talk", "memory", "moderation", "skills")
     return ("\n\n".join(ABOUT[k] for k in keys) + f"\n\n(version {VERSION}. other topics: " + ", ".join(k for k in TOPICS if k not in keys) + ")")[:limit]

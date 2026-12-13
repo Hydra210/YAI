@@ -1,9 +1,7 @@
-# Local credentials and runtime environment
 .env
 .env.*
 !.env.example
 
-# Python environments and generated files
 .venv/
 venv/
 __pycache__/

@@ -14,7 +14,7 @@ try:
     resource.setrlimit(resource.RLIMIT_FSIZE, (8 * 1024 * 1024,) * 2)
     resource.setrlimit(resource.RLIMIT_NOFILE, (64, 64))
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-except Exception:  # not on linux / not allowed: the parent still enforces a wall clock timeout
+except Exception:
     pass
 
 
@@ -79,7 +79,7 @@ def _hook(event, args):
 
     if event == "open":
         path, mode, flags = args[0], args[1], args[2]
-        if isinstance(path, int):  # already-open fd (e.g. from os.open we saw earlier)
+        if isinstance(path, int):
             return
         p = _real(path)
         if _is_write_mode(mode, flags):

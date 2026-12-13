@@ -17,11 +17,11 @@ MAX_BANS = 10000
 MAX_NOTES = 15
 MAX_NOTE_LENGTH = 200
 MAX_RULE_ANNOTATIONS = 50
-MAX_RULE_EDITOR_ENTRIES = 75  # 25 current rules plus up to 50 unmatched saved annotations
+MAX_RULE_EDITOR_ENTRIES = 75
 MAX_RULE_CORRECTION_LENGTH = 500
 MAX_RULE_GUIDANCE_LENGTH = 1000
 _MAX_ID = (1 << 64) - 1
-_LOCKS = {}  # (event loop, memory instance identity, guild id) -> asyncio.Lock
+_LOCKS = {}
 
 _BOOL_SETTINGS = {
     "enabled": ("Auto moderation", "Watch chat for enforceable server rules."),
