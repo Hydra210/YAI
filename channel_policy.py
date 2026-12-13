@@ -29,6 +29,7 @@ from __future__ import annotations
             return True
         selected = getter(guild_id, "yuki_talk_channels")
     except Exception:
+        # Storage/cache failures must not unexpectedly silence an established bot.
         return True
 
     if selected is None or selected == [] or selected == () or selected == "":
@@ -43,4 +44,5 @@ from __future__ import annotations
     try:
         return not bool(selected_ids & _channel_ids(guild, channel))
     except Exception:
+        # Only known exclusions should suppress conversation.
         return True
