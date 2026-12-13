@@ -122,6 +122,7 @@ def _json(raw, default):
 
 
 class FactConflictError(ValueError):
+    pass
 
 
 def _same_json(left, right):
