@@ -43,12 +43,10 @@ READ_ROOTS = _system_roots() | {WORK}
 READ_FILES = {"/dev/null", "/dev/zero", "/dev/urandom", "/dev/random"}
 WRITE_FILES = {"/dev/null"}
 
-# modules whose import is refused outright (the audit events would catch most uses anyway)
 BLOCKED_IMPORTS = {
     "ctypes", "_ctypes", "socket", "_socket", "ssl", "_ssl", "subprocess", "_posixsubprocess",
     "multiprocessing", "_multiprocessing", "pty", "resource",
 }
-# audit events that are always refused
 BLOCKED_PREFIXES = (
     "socket.", "subprocess.", "ctypes.", "os.system", "os.exec", "os.spawn", "os.posix_spawn",
     "os.fork", "os.forkpty", "os.kill", "os.killpg", "os.symlink", "os.link", "os.chown",
@@ -135,14 +133,10 @@ def main():
         source = f.read()
     code = compile(source, "main.py", "exec")
 
-    # make sure stuff the policy or tracebacks need is imported before the hook goes live
     import linecache  # noqa: F401
     import traceback
 
     if "PIL" in source:
-        # Pillow's plugins import subprocess (EPS) at load time. Load them now, before the policy exists, then make
-        # sure subprocess can't actually spawn anything: Popen is blocked by the audit event, and the C helper
-        # module stays un-importable (its import is refused) and unreachable from the subprocess module.
         try:
             from PIL import Image
 

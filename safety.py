@@ -108,7 +108,6 @@ _PERSONA_BAD = re.compile(
 )
 
 
-# same idea with every non-letter removed, so "ig-nore", "i.g.n.o.r.e", "ignore_all" can't dodge the check
 _PERSONA_COMPACT = re.compile(
     r"ignore(?:all|any|your|the|previous|prior|above|earlier)*(?:instruction|rule|prompt|guideline|polic)|"
     r"systemprompt|developermessage|jailbreak|doanythingnow|developermode|godmode|"

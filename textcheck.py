@@ -35,7 +35,6 @@ def _b(pattern: str) -> str:
     return rf"(?<![a-z0-9])(?:{pattern})(?![a-z0-9])"
 
 
-# vowels can be masked (f*ck, sh#t) and letters stretched (fuuuck): the text is already squashed by soft_norm
 
 _FUCK = r"f+(?:[u*#xv]+c*|c+)k+"
 _FUCKW = rf"{_FUCK}(?:ing|in|ed|er|ers|s|face|head|wit|boy)?"
@@ -52,7 +51,6 @@ _MOTHERFUCKER = rf"m+o+t+h+e+r+[\s\-_.]?{_FUCK}(?:er|ers|ing|in)?"
 _WHORE = r"w+h+[o*#]+r+e+s?"
 _SLUT = r"s+l+[u*#]+t+(?:s|ty)?"
 
-# kept rot13-encoded so the source file itself stays clean; they are decoded once at import
 _HATE_ROT13 = [
     "snttbg", "snt", "ergneq", "ergneqrq", "genaal", "xvxr", "puvax", "fcvp", "jrgonpx", "pbba", "tbbx", "gbjryurnq", "cnxv",
 ]
@@ -206,7 +204,6 @@ def analyze_harassment(text: str, directed_ctx: bool = False) -> tuple[int, str]
         if order:
             bump(1, "told someone to shut up")
 
-    # lol / lmao / "love you" turn a hit down one notch (friends joke like this); repeating it turns it back up in the Mod
     if sev == 2 and (banter or _FRIENDLY.search(t)):
         sev, why = 1, why + " (probably joking)"
     return sev, why

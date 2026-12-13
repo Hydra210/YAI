@@ -11,9 +11,6 @@ from collections import deque
 
 log = logging.getLogger("yuki.groq_monitor")
 
-# RPM is not reliably exposed by Groq response headers. Only enforce an RPM
-# ceiling when the owner explicitly configures one; otherwise report local
-# rolling request counts as estimates.
 _CONFIGURED_RPM = max(0, int(os.getenv("GROQ_RPM_LIMIT", "0")))
 _FALLBACK_TPM = max(1000, int(os.getenv("GROQ_TPM_LIMIT", "8000")))
 _TPM_UTILIZATION = min(0.95, max(0.50, float(os.getenv("GROQ_TPM_UTILIZATION", "0.82"))))
@@ -204,8 +201,6 @@ async def before_request(key: str, model: str, estimated_tokens: int, key_label:
             while window and now - window[0] >= 60:
                 window.popleft()
 
-            # A configured RPM ceiling is an explicit owner setting, not a
-            # fabricated value inferred from Groq's RPD response header.
             if _CONFIGURED_RPM and len(window) >= _CONFIGURED_RPM:
                 wait_for = max(wait_for, 60 - (now - window[0]))
 
@@ -215,14 +210,9 @@ async def before_request(key: str, model: str, estimated_tokens: int, key_label:
                 elapsed = max(0.0, now - state["tokens_updated"])
                 current_remaining = max(0, remaining)
                 if reset_s is not None and elapsed >= reset_s:
-                    # The provider's reset window has elapsed; refresh the
-                    # local estimate from its last exact limit header.
                     current_remaining = state["token_limit"] or current_remaining
                     state["tokens_reset_s"] = None
                 elif state["token_limit"]:
-                    # Estimate gradual refill between provider snapshots. The
-                    # exact limit comes from headers; this refill is explicitly
-                    # an estimate, not a provider-reported remaining value.
                     refill_per_second = max(1.0, state["token_limit"] / 60.0)
                     current_remaining = min(state["token_limit"], current_remaining + elapsed * refill_per_second)
                 if estimated_tokens > current_remaining:
@@ -242,9 +232,6 @@ async def before_request(key: str, model: str, estimated_tokens: int, key_label:
                 else:
                     wait_for = max(wait_for, max(0.25, daily_reset - daily_elapsed))
 
-            # Before the first response header arrives, pace this key against
-            # the configured fallback TPM. Once exact provider remaining-token
-            # data is available, the provider snapshot controls admission.
             if remaining is None:
                 token_rate = ((_FALLBACK_TPM * _TPM_UTILIZATION) / 60.0)
                 wait_for = max(wait_for, state["next_token_at"] - now)
@@ -434,7 +421,6 @@ def snapshot(
         limit = state.get("token_limit")
         remaining = state.get("tokens_remaining")
         if remaining is None:
-            # Until the provider reports remaining TPM, admission uses this conservative fallback.
             limit = min(float(limit or _FALLBACK_TPM), _FALLBACK_TPM * _TPM_UTILIZATION)
             capacity_estimated = True
         elif not limit:
