@@ -24,7 +24,6 @@ async def _send(send, status, body: bytes, content_type: str):
 
 
 async def _key_report(fresh: bool):
-    """Run the key check on the bot's own event loop (its Groq clients belong to that loop). None = the bot isn't up yet."""
     b = sys.modules.get("bot")
     loop = getattr(getattr(b, "client", None), "loop", None)
     if not isinstance(loop, asyncio.AbstractEventLoop) or not loop.is_running():
