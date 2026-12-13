@@ -277,7 +277,6 @@ def version_line() -> str:
 
 
 def format_changelog(count: int = 1, limit: int = 2300) -> str:
-    """The newest `count` versions as plain text for Yuki (or for /about)."""
     count = max(1, min(int(count or 1), len(CHANGELOG)))
     parts = [f"current version: {version_line()}"]
     for e in CHANGELOG[:count]:
