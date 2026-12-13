@@ -37,22 +37,22 @@ import pilot_control
 try:
     from PIL import Image, ImageDraw, ImageFont, ImageSequence
 
-    Image.MAX_IMAGE_PIXELS = 80_000_000  # Pillow's hard bomb guard; we apply a lower cap ourselves
+    Image.MAX_IMAGE_PIXELS = 80_000_000
     HAVE_PIL = True
 except ImportError:  # pragma: no cover
     HAVE_PIL = False
 
 log = logging.getLogger("yuki.skills")
 
-MAX_RESULT_CHARS = 2500          # per tool result sent back to the model
-SKILL_TIMEOUT = 45               # seconds per skill call
+MAX_RESULT_CHARS = 2500
+SKILL_TIMEOUT = 45
 MAX_IMAGE_BYTES = 15 * 1024 * 1024
 MAX_IMAGE_PIXELS = 40_000_000
 MAX_FRAMES = 150
-FRAME_PIXEL_BUDGET = 30_000_000  # width * height * frames, keeps RAM sane on a 512MB box
+FRAME_PIXEL_BUDGET = 30_000_000
 IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp")
-VISION = None  # bot.py sets this to: async def (jpeg_bytes, prompt) -> str. None = Yuki can't see images
-FONT_PATH = Path(__file__).with_name("fonts") / "Anton-Regular.ttf"  # OFL licensed, ships in the repo
+VISION = None
+FONT_PATH = Path(__file__).with_name("fonts") / "Anton-Regular.ttf"
 
 
 def _env_flag(name: str) -> bool:
@@ -72,16 +72,16 @@ class Ctx:
     channel_id: int
     user: Any
     member: discord.Member | None
-    mentions: dict = field(default_factory=dict)      # user id -> display name
-    attachments: list = field(default_factory=list)   # on the triggering message / /yuki option
+    mentions: dict = field(default_factory=dict)
+    attachments: list = field(default_factory=list)
     reply_to_id: int | None = None
     is_owner: bool = False
     file_limit: int = 8 * 1024 * 1024
-    files: list = field(default_factory=list)         # (filename, bytes) attached to the reply
-    personas: Any = None                               # PersonaStore (per-person standing instructions)
-    user_text: str = ""                                # what the person actually typed (used to spot pasted code)
-    status_message: Any = None                         # temporary GIF status message for the active reply
-    expand_tools: bool = False                         # set by list_skills: give the model every tool next round
+    files: list = field(default_factory=list)
+    personas: Any = None
+    user_text: str = ""                              
+    status_message: Any = None
+    expand_tools: bool = False
     _image: Any = None
     _image_searched: bool = False
     _file_attachment: Any = None
@@ -411,7 +411,7 @@ async def call_skill(ctx: Ctx, name: str, raw_args) -> str:
         result = await asyncio.wait_for(sk.fn(ctx, **args), SKILL_TIMEOUT)
     except asyncio.TimeoutError:
         return "that took too long, gave up"
-    except Exception as e:  # a broken skill must never take the reply down with it
+    except Exception as e:
         log.exception("skill %s crashed", name)
         return f"skill failed ({type(e).__name__})"
     return str(result)[:MAX_RESULT_CHARS]
@@ -665,7 +665,7 @@ async def read_channel(ctx: Ctx, channel: str = None, limit: int = 20):
     except discord.HTTPException as e:
         return f"discord wouldn't let me read it ({e.status})"
     out, used = [], 0
-    for m in msgs:  # newest first so the budget cuts the oldest, not the latest
+    for m in msgs:
         body = _msg_text(m).replace("\n", " ")[:220]
         if m.attachments:
             body += f" [+{len(m.attachments)} attachment(s)]"
@@ -703,7 +703,7 @@ async def get_server_rules(ctx: Ctx, offset: int = 0):
     offset = _int(offset, 0, 0, 100000)
     chans = _text_channels(ctx)
     picked, why = None, ""
-    rc = getattr(g, "rules_channel", None)  # community servers can officially mark one
+    rc = getattr(g, "rules_channel", None)
     if rc is not None and rc in chans:
         picked, why = rc, "the server's official rules channel"
     if picked is None:
@@ -741,7 +741,7 @@ async def get_server_rules(ctx: Ctx, offset: int = 0):
 
 async def _get_pins(ch, limit: int):
     res = ch.pins()
-    if hasattr(res, "__aiter__"):  # discord.py 2.6+ iterator (items wrap the message)
+    if hasattr(res, "__aiter__"):
         items = [x async for x in res]
     else:
         items = list(await res)
@@ -1020,7 +1020,7 @@ async def _load_image(ctx: Ctx):
 def _open(data: bytes):
     _need_pil()
     try:
-        im = Image.open(io.BytesIO(data))  # only reads the header, so the size is known before any pixels are decoded
+        im = Image.open(io.BytesIO(data))
     except Exception:
         raise ValueError("couldn't read that as an image")
     if im.width * im.height > MAX_IMAGE_PIXELS:
@@ -1520,7 +1520,7 @@ def _meme(data: bytes, filename: str, top: str, bottom: str, style: str, file_li
     im = _open(data)
     frames = _frames(im)
     w, h = im.size
-    if w > 1000:  # keep memes a sane size (and under the upload limit)
+    if w > 1000:
         nh = max(1, round(h * 1000 / w))
         frames = [(f.resize((1000, nh), Image.LANCZOS), d) for f, d in frames]
         w, h = 1000, nh
@@ -1834,7 +1834,7 @@ def validate_url(url: str) -> str:
     except ValueError:
         if host.lower() in ("localhost",) or host.lower().endswith((".local", ".internal", ".localhost")):
             raise ValueError("that address isn't on the public internet") from None
-    else:  # a literal ip skips dns, so check it here
+    else:
         if not _ip_ok(host):
             raise ValueError("that address isn't on the public internet")
     return host
@@ -1856,7 +1856,7 @@ def _headers_for(attempt: int) -> dict:
 
 
 async def fetch_public(url: str, *, max_bytes: int = MAX_FETCH_BYTES, hops: int = 4) -> tuple[str, str, str]:
-    attempt = 0  # a site that answers 403/429/406 gets retried with a different browser identity
+    attempt = 0
     for _ in range(hops + 1 + len(_BROWSER_UAS)):
         validate_url(url)
         import aiohttp
@@ -1925,9 +1925,9 @@ async def fetch_url(ctx: Ctx, url: str):
 
 
 
-SEARCH_RATE = (8, 600)  # (searches, seconds) per person; the owner is exempt
+SEARCH_RATE = (8, 600)
 _search_runs: dict = {}
-FETCH_RATE = (10, 600)  # (page loads, seconds) per person; otherwise Yuki is a free "visit this link" machine for anyone
+FETCH_RATE = (10, 600)
 _fetch_runs: dict = {}
 
 
@@ -1979,7 +1979,7 @@ def parse_ddg(body: str, limit: int = 5) -> list:
         if "uddg" in qs:
             link = qs["uddg"][0]
         if "duckduckgo.com/y.js" in link or not link.startswith("http"):
-            continue  # ads
+            continue
         snip = re.search(r'<a\s+[^>]*class="[^"]*result__snippet[^"]*"[^>]*>(.*?)</a>', chunk, re.S)
         out.append((_strip_tags(a.group(2)), link, _strip_tags(snip.group(1)) if snip else ""))
         if len(out) >= limit:
@@ -1991,7 +1991,7 @@ async def _search_ddg(query: str, recent: bool) -> list:
     url = f"https://html.duckduckgo.com/html/?q={quote_plus(query)}&kl=us-en" + ("&df=w" if recent else "")
     _final, _ctype, body = await fetch_public(url, max_bytes=300_000)
     results = parse_ddg(body)
-    if not results and recent:  # nothing from the last week, widen it
+    if not results and recent:
         _final, _ctype, body = await fetch_public(url.replace("&df=w", ""), max_bytes=300_000)
         results = parse_ddg(body)
     return results
@@ -2205,9 +2205,9 @@ async def web_search(ctx: Ctx, query: str, news: bool = False):
 
 RUNNER_PATH = Path(__file__).with_name("sandbox_runner.py")
 PY_TIMEOUT = 20
-PY_RATE_LIMIT = (5, 600)  # (runs, seconds) per person; the owner is exempt
+PY_RATE_LIMIT = (5, 600)
 _py_runs: dict[int, collections.deque] = {}
-_py_slots = asyncio.Semaphore(2)  # at most two scripts running at once, whoever asked
+_py_slots = asyncio.Semaphore(2)
 
 
 def _squash(s: str) -> str:
@@ -2234,7 +2234,7 @@ def _rate_limited(ctx: Ctx) -> str | None:
     return None
 
 
-PY_MAX_OUTPUT = 1_000_000  # bytes of output after which the script is killed
+PY_MAX_OUTPUT = 1_000_000
 
 
 async def _drain(stream, kill, head_cap: int = 32_000, tail_cap: int = 8_000) -> tuple[bytes, bytes, bool]:
