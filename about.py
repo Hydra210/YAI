@@ -273,15 +273,6 @@ ABOUT = {
 TOPICS = tuple(ABOUT)
 
 
-    count = max(1, min(int(count or 1), len(CHANGELOG)))
-    parts = [f"current version: {version_line()}"]
-    for e in CHANGELOG[:count]:
-        v = e["version"]
-        head = (f"v{v}" if v[:1].isdigit() else v) + (f" ({e['date']})" if e.get("date") else "") + f": {e['title']}"
-        parts.append(head + "\n" + "\n".join(f"- {c}" for c in e["changes"]))
-    return "\n\n".join(parts)[:limit]
-
-
 def version_line() -> str:
     return f"v{VERSION} ({VERSION_DATE}): {VERSION_NOTE}"
 
