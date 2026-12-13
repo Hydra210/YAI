@@ -30,10 +30,10 @@ class Guild:
 
     def __init__(self):
         self.role_ids = [456]
-        self.role_permissions = 1 << 5  # MANAGE_GUILD
+        self.role_permissions = 1 << 5
         self.fetch_count = 0
         self.exists = True
-        self.channels = []  # Gateway cache, intentionally separate from REST.
+        self.channels = []
         self.live_channels = []
 
     async def fetch_member(self, uid):
@@ -318,7 +318,7 @@ async def test_guild_discovery_is_cached_for_15_minutes(env):
 async def test_live_role_changes_and_user_grants(env):
     await login(env)
     url = "/dashboard/api/guilds/123"
-    env.client.guild.role_permissions = 0  # OAuth still reports Manage Server
+    env.client.guild.role_permissions = 0
     assert (await env.http.get(url)).status == 403
     env.mod.user_grants.add(10)
     assert (await env.http.get(url)).status == 200
@@ -332,7 +332,7 @@ async def test_live_role_changes_and_user_grants(env):
 async def test_admin_at_owner_only_access_gets_only_admin_settings(env):
     await login(env)
     env.mod.level = "owner"
-    env.client.guild.role_permissions = 1 << 3  # ADMINISTRATOR
+    env.client.guild.role_permissions = 1 << 3
     env.stub.guilds[0]["permissions"] = str(1 << 3)
     h = await headers(env)
     url = "/dashboard/api/guilds/123"
@@ -673,7 +673,7 @@ async def test_snapshot_uses_live_channel_overwrites_and_roles(env):
                 return discord.PermissionOverwrite(view_channel=False)
             return discord.PermissionOverwrite()
 
-    env.client.guild.channels = [Channel(hidden=False)]  # Stale cache claims visible.
+    env.client.guild.channels = [Channel(hidden=False)]
     env.client.guild.live_channels = [Channel(hidden=True)]
 
     async def snapshot(context, guild, member):
