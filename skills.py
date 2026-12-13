@@ -79,7 +79,7 @@ class Ctx:
     file_limit: int = 8 * 1024 * 1024
     files: list = field(default_factory=list)
     personas: Any = None
-    user_text: str = ""                              
+    user_text: str = ""
     status_message: Any = None
     expand_tools: bool = False
     _image: Any = None
