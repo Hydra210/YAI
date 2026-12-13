@@ -579,8 +579,6 @@ KEYS_HTML = r'''<!doctype html>
       if (!res.ok) return say(out.error || "couldn't add it", true);
       $("keyinput").value = "";
       say("added. status: " + (LABELS[out.status] || out.status));
-      // The add endpoint already tested this key and updated the server cache.
-      // A normal load reads that cache; never force-probe every existing key.
       load(false);
     } catch (e) {
       say("couldn't add it: " + e.message, true);
