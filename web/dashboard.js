@@ -790,12 +790,13 @@
       const selected = Array.isArray(value) ? value.map(String) : [];
       selected.forEach((item) => { if (!options.some((option) => option.value === item)) options.push({ value: item, label: `${item} (current selection)`, isCategory: false, categoryId: '' }); });
       if (!options.length) group.append(el('div', 'empty-options', 'No options are available.'));
+      const categoryAwareField = ['yuki_talk_channels', 'exempt_channels'].includes(field.key);
       let categorySelection = new Set(options.filter((option) => option.isCategory && selected.includes(option.value)).map((option) => option.value));
       const checkboxes = [];
       const refreshCategoryCoverage = (activeSelection) => {
         categorySelection = new Set(options.filter((entry) => entry.isCategory && activeSelection.includes(entry.value)).map((entry) => entry.value));
         checkboxes.forEach(({ input, option, optionLabel }) => {
-          const covered = field.key === 'yuki_talk_channels' && !!option.categoryId && categorySelection.has(option.categoryId);
+          const covered = categoryAwareField && !!option.categoryId && categorySelection.has(option.categoryId);
           input.disabled = disabled || covered;
           input.checked = activeSelection.includes(option.value);
           optionLabel.classList.toggle('multi-option-covered', covered);
@@ -807,14 +808,14 @@
         input.type = 'checkbox';
         input.value = option.value;
         input.checked = selected.includes(option.value);
-        const coveredByCategory = field.key === 'yuki_talk_channels' && !!option.categoryId && categorySelection.has(option.categoryId);
+        const coveredByCategory = categoryAwareField && !!option.categoryId && categorySelection.has(option.categoryId);
         input.disabled = disabled || coveredByCategory;
         if (coveredByCategory) optionLabel.classList.add('multi-option-covered');
         checkboxes.push({ input, option, optionLabel });
         input.addEventListener('change', () => {
           const previous = Array.isArray(state.drafts.get(field.key)) ? state.drafts.get(field.key).slice() : [];
           let next = input.checked ? (previous.includes(option.value) ? previous : [...previous, option.value]) : previous.filter((item) => item !== option.value);
-          if (field.key === 'yuki_talk_channels') {
+          if (categoryAwareField) {
             const selectedCategories = new Set(options.filter((entry) => entry.isCategory && next.includes(entry.value)).map((entry) => entry.value));
             next = next.filter((item) => {
               const entry = options.find((candidate) => candidate.value === item);
