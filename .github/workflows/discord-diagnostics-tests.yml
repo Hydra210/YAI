@@ -5,6 +5,10 @@ on:
     branches: [main]
     paths:
       - "bot.py"
+      - "dashboard_settings.py"
+      - "moderation.py"
+      - "web/dashboard.js"
+      - "tests/test_dashboard_settings.py"
       - "dashboard_auth.py"
       - "diagnostics.py"
       - "discord_startup.py"
@@ -30,4 +34,4 @@ jobs:
       - name: Compile Python sources
         run: python -m compileall -q .
       - name: Run dashboard and diagnostics tests
-        run: python -m pytest -q tests/test_dashboard_auth.py tests/test_diagnostics.py tests/test_discord_startup.py
+        run: python -m pytest -q tests/test_dashboard_auth.py tests/test_diagnostics.py tests/test_discord_startup.py tests/test_dashboard_settings.py
