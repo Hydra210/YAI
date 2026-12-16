@@ -33,6 +33,7 @@ _MAX_STATES_PER_PEER = 20
 _TIMEOUT = 10
 _MAX_BODY = 300 * 1024
 _MAX_GUILD_PAGES = 50
+_GUILD_DISCOVERY_TIMEOUT = 45
 _DISCOVERY_CACHE_TTL = 15 * 60
 _RATE_LIMIT_INLINE_RETRY = 5.0
 _ID_RE = re.compile(r"^[0-9]{1,20}$")
@@ -737,15 +738,14 @@ class _Dashboard:
         candidates = [g for g in list(client.guilds) if str(g.id) in ids]
 
         async def check(guild):
-            async with self.guild_semaphore:
-                try:
-                    authorized, _ = await self._authorized(str(guild.id), session["user"]["id"], ids[str(guild.id)])
-                    return _guild_info(authorized)
-                except _Forbidden:
-                    return None
+            try:
+                authorized, _ = await self._authorized(str(guild.id), session["user"]["id"], ids[str(guild.id)])
+                return _guild_info(authorized)
+            except _Forbidden:
+                return None
         tasks = [asyncio.create_task(check(g)) for g in candidates]
         try:
-            results = await asyncio.wait_for(asyncio.gather(*tasks), timeout=45)
+            results = await asyncio.wait_for(asyncio.gather(*tasks), timeout=_GUILD_DISCOVERY_TIMEOUT)
         except asyncio.TimeoutError:
             raise _Unavailable() from None
         finally:
