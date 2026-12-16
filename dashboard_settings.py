@@ -139,6 +139,26 @@ def _channel_options(guild, member, selected=()):
     return out
 
 
+def _channel_category_id(channel):
+    category_id = getattr(channel, "category_id", None)
+    if category_id is not None:
+        return str(category_id)
+    category = getattr(channel, "category", None)
+    category_id = getattr(category, "id", None)
+    if category_id is not None:
+        return str(category_id)
+    parent = getattr(channel, "parent", None)
+    if parent is not None:
+        category_id = getattr(parent, "category_id", None)
+        if category_id is not None:
+            return str(category_id)
+        category = getattr(parent, "category", None)
+        category_id = getattr(category, "id", None)
+        if category_id is not None:
+            return str(category_id)
+    return ""
+
+
 def _conversation_channel_options(guild, member, selected=()):
     visible = {option["value"] for option in _channel_options(guild, member, ())}
     out, seen = [], set()
@@ -167,8 +187,7 @@ def _conversation_channel_options(guild, member, selected=()):
                 label = f"#{channel.name}"
         option = _option(value, label)
         option["is_category"] = category
-        parent_id = getattr(channel, "category_id", None)
-        option["category_id"] = str(parent_id) if parent_id else ""
+        option["category_id"] = _channel_category_id(channel)
         out.append(option)
         seen.add(value)
     for value in selected:
@@ -354,7 +373,7 @@ def _sections(context, guild, member, manage, admin):
                 term_options.append(_option(term, f"{term}: {record['meaning']}"))
         sections.append({"id": "slang", "title": "Slang learning", "description": "Control where Yuki asks about slang and forget learned words.", "fields": [
             _field("slang_enabled", "Ask about slang", "Allow occasional slang questions; a global bot configuration can still disable them.", "boolean", bool(ss.get("enabled", True))),
-            _field("slang_off_channels", "Excluded channels and categories", "Never ask in these channels or their threads; categories include child channels. Maximum 50.", "multi_select", off, _channel_options(guild, member, off)),
+            _field("slang_off_channels", "Excluded channels and categories", "Never ask in these channels or their threads; categories include child channels. Maximum 50.", "multi_select", off, _conversation_channel_options(guild, member, off)),
             _field("slang_forget", "Forget a learned word", "Choose a word to forget its definition and let Yuki ask about it again.", "select", "", term_options),
             _field("slang_forget_other", "Forget another asked word", "Enter an already asked word to let Yuki ask again; this also removes its definition if present.", "text", ""),
         ]})
