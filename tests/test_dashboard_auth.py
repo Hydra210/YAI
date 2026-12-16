@@ -315,6 +315,19 @@ async def test_guild_discovery_is_cached_for_15_minutes(env):
 
 
 @pytest.mark.asyncio
+async def test_guild_discovery_does_not_acquire_authorization_semaphore_twice(env, monkeypatch):
+    await login(env)
+    env.dashboard.guild_semaphore = asyncio.Semaphore(1)
+    monkeypatch.setattr(auth, "_GUILD_DISCOVERY_TIMEOUT", 0.1)
+
+    response = await env.http.get("/dashboard/api/guilds")
+
+    assert response.status == 200
+    data = await response.json()
+    assert [guild["id"] for guild in data["guilds"]] == ["123"]
+
+
+@pytest.mark.asyncio
 async def test_live_role_changes_and_user_grants(env):
     await login(env)
     url = "/dashboard/api/guilds/123"
