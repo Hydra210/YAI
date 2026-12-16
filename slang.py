@@ -135,9 +135,26 @@ class Slang:
         if not ids or channel is None:
             return False
         check = {getattr(channel, "id", None), getattr(channel, "parent_id", None), getattr(channel, "category_id", None)}
+        category = getattr(channel, "category", None)
+        check.add(getattr(category, "id", None))
         parent = getattr(channel, "parent", None)
+        parent_id = getattr(channel, "parent_id", None)
+        if parent is None and parent_id is not None:
+            guild = getattr(channel, "guild", None)
+            for method_name in ("get_channel_or_thread", "get_channel"):
+                getter = getattr(guild, method_name, None)
+                if callable(getter):
+                    try:
+                        parent = getter(int(parent_id))
+                    except (TypeError, ValueError, OverflowError):
+                        parent = None
+                    if parent is not None:
+                        break
         if parent is not None:
+            check.add(getattr(parent, "id", None))
             check.add(getattr(parent, "category_id", None))
+            parent_category = getattr(parent, "category", None)
+            check.add(getattr(parent_category, "id", None))
         return bool(ids & {c for c in check if c})
 
     def block(self, gid: int) -> str:
