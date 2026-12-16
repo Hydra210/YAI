@@ -359,15 +359,48 @@ class Mod:
         ids = set(self.exempt_channels(gid))
         if not ids or channel is None:
             return False
-        check = {
-            getattr(channel, "id", None),
-            getattr(channel, "parent_id", None),
-            getattr(channel, "category_id", None),
-        }
+
+        check = set()
+
+        def add(value):
+            try:
+                ident = int(value)
+            except (TypeError, ValueError, OverflowError):
+                return
+            if ident > 0:
+                check.add(ident)
+
+        add(getattr(channel, "id", None))
+        add(getattr(channel, "category_id", None))
+        add(getattr(getattr(channel, "category", None), "id", None))
+
+        parent_id = getattr(channel, "parent_id", None)
+        add(parent_id)
         parent = getattr(channel, "parent", None)
+        if parent is None and parent_id is not None:
+            guild = getattr(channel, "guild", None)
+            getter = getattr(guild, "get_channel", None)
+            if callable(getter):
+                try:
+                    parent = getter(int(parent_id))
+                except (TypeError, ValueError, OverflowError):
+                    parent = None
+            if parent is None:
+                try:
+                    parent = next(
+                        (item for item in getattr(guild, "channels", ())
+                         if int(getattr(item, "id", 0)) == int(parent_id)),
+                        None,
+                    )
+                except (TypeError, ValueError, OverflowError):
+                    parent = None
+
         if parent is not None:
-            check.add(getattr(parent, "category_id", None))
-        return bool(ids & {c for c in check if c})
+            add(getattr(parent, "id", None))
+            add(getattr(parent, "category_id", None))
+            add(getattr(getattr(parent, "category", None), "id", None))
+
+        return bool(ids & check)
 
     def has_exemptions(self, gid: int) -> bool:
         w = self.words(gid)

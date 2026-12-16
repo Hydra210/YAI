@@ -314,7 +314,7 @@ def _sections(context, guild, member, manage, admin):
         channels = _ids(mod.exempt_channels(gid))
         rule_opts, chosen, _ = _rules_view(mod, gid)
         sections.append({"id": "exemptions", "title": "Moderation exemptions", "description": "Skip selected channels, categories, or rules.", "fields": [
-            _field("exempt_channels", "Excluded channels and categories", "No moderation in these channels or their threads; categories include child channels. Maximum 50.", "multi_select", channels, _channel_options(guild, member, channels)),
+            _field("exempt_channels", "Excluded channels and categories", "No moderation in these channels or their threads; categories include child channels. Maximum 50.", "multi_select", channels, _conversation_channel_options(guild, member, channels)),
             _field("skipped_rules", "Rules not enforced", "Yuki still knows these rules. Previously saved unmatched rules are shown so they can be retained or removed.", "multi_select", chosen, rule_opts),
         ]})
         category_options = [_option("auto", "Automatic (Yuki's parsed category)"),

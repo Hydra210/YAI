@@ -333,6 +333,24 @@ class DashboardTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Unavailable channel (403)", field_json)
         self.assertNotIn("private-staff", field_json)
 
+    async def test_moderation_exemption_categories_cover_children_threads_and_dashboard(self):
+        self.g.channels[1].type = SimpleNamespace(name="category")
+        child = Channel(450, "child-room")
+        child.category_id = 402
+        self.g.channels.append(child)
+
+        fields = await self.fields()
+        options = {option["value"]: option for option in fields["exempt_channels"]["options"]}
+        self.assertTrue(options["402"]["is_category"])
+        self.assertEqual(options["450"]["category_id"], "402")
+
+        self.mem.data[self.gid]["exempt_channels"] = [402]
+        self.assertTrue(self.mod.channel_exempt(self.g.channels[1], self.gid))
+        self.assertTrue(self.mod.channel_exempt(child, self.gid))
+
+        thread = SimpleNamespace(id=451, parent_id=450, parent=child, category_id=None)
+        self.assertTrue(self.mod.channel_exempt(thread, self.gid))
+
     async def test_yuki_quiet_channels_can_exceed_fifty_selections(self):
         self.g.channels.extend(Channel(500 + i, f"room-{i}") for i in range(60))
         selected = [str(500 + i) for i in range(55)]
