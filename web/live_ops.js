@@ -22,9 +22,25 @@
     if (value !== undefined && value !== null) n.textContent = String(value);
     return n;
   }
-  function metric(label, value, detail) {
+  function rollingValue(value, previous, className) {
+    const currentText = String(value == null ? '—' : value);
+    const previousText = previous == null ? currentText : String(previous);
+    const wrap = node('span', 'ops-number-roll' + (className ? ' ' + className : ''));
+    wrap.setAttribute('aria-label', currentText);
+    if (previousText !== currentText) {
+      const oldValue = node('span', 'ops-number-old', previousText);
+      const nextValue = node('span', 'ops-number-new', currentText);
+      oldValue.setAttribute('aria-hidden', 'true');
+      nextValue.setAttribute('aria-hidden', 'true');
+      wrap.append(oldValue, nextValue);
+      wrap.classList.add('is-rolling');
+      window.setTimeout(() => wrap.classList.remove('is-rolling'), 620);
+    } else wrap.textContent = currentText;
+    return wrap;
+  }
+  function metric(label, value, detail, previousValue) {
     const card = node('div', 'ops-metric');
-    card.append(node('span', 'ops-metric-label', label), node('strong', 'ops-metric-value', value), node('span', 'ops-metric-detail', detail || ''));
+    card.append(node('span', 'ops-metric-label', label), rollingValue(value, previousValue, 'ops-metric-value'), node('span', 'ops-metric-detail', detail || ''));
     return card;
   }
   function quota(label, remaining, limit, suffix) {
@@ -41,11 +57,11 @@
     track.append(fill); wrap.append(track);
     return wrap;
   }
-  function render(data) {
+  function render(data, previousData = null) {
     const host = $('#workspace-content');
     if (!host) return;
     host.replaceChildren();
-    const page = node('div', 'content-wrap ops-page');
+    const page = node('div', 'content-wrap ops-page' + (previousData ? '' : ' ops-first-render'));
     const crumb = node('div', 'breadcrumb');
     crumb.append(node('span', '', 'dashboard'), node('span', 'slash', '/'), node('span', 'current', 'live operations'));
     page.append(crumb);
@@ -60,18 +76,21 @@
     const metrics = node('div', 'ops-metrics');
     const combinedDetail = fmt(data.combined_tpm_limit) + ' TPM across ' + fmt(data.known_accounts) +
       ' healthy organizations' + (data.combined_tpm_estimated ? ' · includes estimates' : '');
+    const previousOrchestration = previousData && previousData.orchestration;
+    const orchestrationValue = data.orchestration && data.orchestration.enabled
+      ? fmt(data.orchestration.healthy_coordinators) + ' / ' + fmt(data.orchestration.coordinator_accounts) : 'OFF';
+    const previousOrchestrationValue = previousOrchestration && previousOrchestration.enabled
+      ? fmt(previousOrchestration.healthy_coordinators) + ' / ' + fmt(previousOrchestration.coordinator_accounts) : 'OFF';
     metrics.append(
-      metric('HEALTHY ORGS', fmt(data.known_accounts), fmt(data.usage_accounts) + ' configured organizations tracked'),
-      metric('COMBINED TPM LEFT', fmt(data.combined_tpm_remaining), combinedDetail),
-      metric('COMBINED TPM USED', fmt(data.combined_tpm_used), 'Estimated usage in the current minute window'),
-      metric('ACTIVE INFERENCES', fmt(activeCount), activeCount ? 'Requests currently in flight' : 'No requests running right now'),
-      metric('TOTAL REQUESTS', fmt(data.total_requests), 'Across every configured organization'),
-      metric('TOKENS USED', fmt(data.total_tokens), 'Actual usage across every configured organization'),
-      metric('ORCHESTRATOR', data.orchestration && data.orchestration.enabled
-        ? fmt(data.orchestration.healthy_coordinators) + ' / ' + fmt(data.orchestration.coordinator_accounts)
-        : 'OFF', data.orchestration
-          ? fmt(data.orchestration.healthy_workers) + ' / ' + fmt(data.orchestration.worker_accounts) + ' healthy worker organizations'
-          : 'Coordinator pool status unavailable')
+      metric('HEALTHY ORGS', fmt(data.known_accounts), fmt(data.usage_accounts) + ' configured organizations tracked', previousData ? fmt(previousData.known_accounts) : null),
+      metric('COMBINED TPM LEFT', fmt(data.combined_tpm_remaining), combinedDetail, previousData ? fmt(previousData.combined_tpm_remaining) : null),
+      metric('COMBINED TPM USED', fmt(data.combined_tpm_used), 'Estimated usage in the current minute window', previousData ? fmt(previousData.combined_tpm_used) : null),
+      metric('ACTIVE INFERENCES', fmt(activeCount), activeCount ? 'Requests currently in flight' : 'No requests running right now', previousData ? fmt(previousData.active_requests || 0) : null),
+      metric('TOTAL REQUESTS', fmt(data.total_requests), 'Across every configured organization', previousData ? fmt(previousData.total_requests) : null),
+      metric('TOKENS USED', fmt(data.total_tokens), 'Actual usage across every configured organization', previousData ? fmt(previousData.total_tokens) : null),
+      metric('ORCHESTRATOR', orchestrationValue, data.orchestration
+        ? fmt(data.orchestration.healthy_workers) + ' / ' + fmt(data.orchestration.worker_accounts) + ' healthy worker organizations'
+        : 'Coordinator pool status unavailable', previousData ? previousOrchestrationValue : null)
     );
     page.append(metrics);
     const sectionHead = node('div', 'ops-section-head');
@@ -79,7 +98,10 @@
     page.append(sectionHead);
     const grid = node('div', 'ops-key-grid');
     if (!pools.length) grid.append(node('div', 'ops-empty', 'No Groq accounts are configured in this runtime.'));
+    const previousPools = new Map((previousData && Array.isArray(previousData.pools) ? previousData.pools : [])
+      .map((pool) => [String(pool.id || pool.label || ''), pool]));
     pools.forEach((pool) => {
+      const previousPool = previousPools.get(String(pool.id || pool.label || ''));
       const busy = Number(pool.in_flight || 0) > 0;
       const card = node('article', 'ops-key-card' + (busy ? ' is-active' : ''));
       const top = node('div', 'ops-key-top');
@@ -94,7 +116,8 @@
       mini.replaceChildren();
       [['in flight', pool.in_flight], ['requests', pool.requests], ['tokens', pool.tokens]].forEach(([label, value]) => {
         const item = node('div', 'ops-key-stat');
-        item.append(node('strong', '', fmt(value)), node('span', '', label)); mini.append(item);
+        const previousKey = label === 'in flight' ? 'in_flight' : label;
+        item.append(rollingValue(fmt(value), previousPool ? fmt(previousPool[previousKey]) : null, ''), node('span', '', label)); mini.append(item);
       });
       card.append(mini);
       card.append(quota('TOKENS / MINUTE REMAINING', pool.tpm_remaining, pool.tpm_limit));
@@ -134,8 +157,9 @@
         nav.remove();
         return;
       }
+      const previousData = lastData;
       lastData = data;
-      render(data);
+      render(data, previousData);
       nav.classList.add('ready');
     } catch (error) {
       const host = $('#workspace-content');
