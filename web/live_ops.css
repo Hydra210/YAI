@@ -61,3 +61,14 @@
 .live-ops-live-dot{width:6px;height:6px;border-radius:50%;background:#777;margin-left:auto;flex:none}
 .live-ops-nav.ready .live-ops-live-dot{background:#a6d8b2;box-shadow:0 0 9px #a6d8b288}
 .ops-quota-fill.w-0{width:0%}.ops-quota-fill.w-5{width:5%}.ops-quota-fill.w-10{width:10%}.ops-quota-fill.w-15{width:15%}.ops-quota-fill.w-20{width:20%}.ops-quota-fill.w-25{width:25%}.ops-quota-fill.w-30{width:30%}.ops-quota-fill.w-35{width:35%}.ops-quota-fill.w-40{width:40%}.ops-quota-fill.w-45{width:45%}.ops-quota-fill.w-50{width:50%}.ops-quota-fill.w-55{width:55%}.ops-quota-fill.w-60{width:60%}.ops-quota-fill.w-65{width:65%}.ops-quota-fill.w-70{width:70%}.ops-quota-fill.w-75{width:75%}.ops-quota-fill.w-80{width:80%}.ops-quota-fill.w-85{width:85%}.ops-quota-fill.w-90{width:90%}.ops-quota-fill.w-95{width:95%}.ops-quota-fill.w-100{width:100%}
+
+/* Per-character odometer: each digit owns a clipped, fixed-height viewport. */
+.ops-counter{display:inline-flex!important;align-items:baseline;white-space:nowrap;vertical-align:baseline;font-variant-numeric:tabular-nums;line-height:1.12;overflow:visible}
+.ops-counter-char{display:inline-block;position:relative;white-space:pre;min-width:0}
+.ops-counter-char.is-empty{width:.56em}
+.ops-digit-window{display:inline-block;position:relative;overflow:hidden;vertical-align:bottom;height:1.12em;min-width:.56em;line-height:1.12em;white-space:pre}
+.ops-digit-old,.ops-digit-new{position:absolute;inset:0;display:block;text-align:center;line-height:1.12em;white-space:pre;will-change:transform,opacity,filter}
+.ops-digit-old{z-index:1}
+.ops-digit-new{z-index:2}
+.ops-digit-old.is-empty,.ops-digit-new.is-empty{visibility:hidden}
+@media(prefers-reduced-motion:reduce){.ops-digit-old,.ops-digit-new{animation:none!important}}
