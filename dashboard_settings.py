@@ -139,7 +139,11 @@ def _channel_options(guild, member, selected=()):
     return out
 
 
-def _channel_category_id(channel):
+def _channel_category_id(channel, category_by_channel=None):
+    channel_id = str(getattr(channel, "id", ""))
+    mapped = (category_by_channel or {}).get(channel_id)
+    if mapped:
+        return str(mapped)
     category_id = getattr(channel, "category_id", None)
     if category_id is not None:
         return str(category_id)
@@ -159,8 +163,29 @@ def _channel_category_id(channel):
     return ""
 
 
+def _category_channel_map(guild):
+    mapped = {}
+    by_category = getattr(guild, "by_category", None)
+    if callable(by_category):
+        try:
+            groups = by_category()
+        except (AttributeError, TypeError, ValueError):
+            groups = ()
+        for category, channels in groups or ():
+            category_id = getattr(category, "id", None)
+            if category_id is None:
+                continue
+            for channel in channels or ():
+                channel_id = getattr(channel, "id", None)
+                if channel_id is not None:
+                    mapped[str(channel_id)] = str(category_id)
+    return mapped
+
+
 def _conversation_channel_options(guild, member, selected=()):
     visible = {option["value"] for option in _channel_options(guild, member, ())}
+    category_by_channel = _category_channel_map(guild)
+    category_ids = {str(getattr(category, "id", "")) for category in getattr(guild, "categories", ())}
     out, seen = [], set()
     for channel in getattr(guild, "channels", ()):
         value = str(getattr(channel, "id", ""))
@@ -170,7 +195,9 @@ def _conversation_channel_options(guild, member, selected=()):
         kind = getattr(channel_type, "name", None)
         if kind is None and channel_type is not None:
             kind = str(channel_type).lower().split(".")[-1]
-        category = isinstance(channel, getattr(discord, "CategoryChannel", ())) or kind == "category"
+        category = (value in category_ids
+                     or isinstance(channel, getattr(discord, "CategoryChannel", ()))
+                     or kind == "category")
         if category:
             label = f"{channel.name} (category)"
         else:
@@ -187,7 +214,7 @@ def _conversation_channel_options(guild, member, selected=()):
                 label = f"#{channel.name}"
         option = _option(value, label)
         option["is_category"] = category
-        option["category_id"] = _channel_category_id(channel)
+        option["category_id"] = _channel_category_id(channel, category_by_channel)
         out.append(option)
         seen.add(value)
     for value in selected:
