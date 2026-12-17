@@ -204,8 +204,8 @@
       metric('COMBINED TPM LEFT', fmt(data.combined_tpm_remaining), combinedDetail, previousData ? fmt(previousData.combined_tpm_remaining) : null),
       metric('COMBINED TPM USED', fmt(data.combined_tpm_used), 'Estimated usage in the current minute window', previousData ? fmt(previousData.combined_tpm_used) : null),
       metric('ACTIVE INFERENCES', fmt(activeCount), activeCount ? 'Requests currently in flight' : 'No requests running right now', previousData ? fmt(previousData.active_requests || 0) : null),
-      metric('TOTAL REQUESTS', fmt(data.total_requests), 'Across every configured organization', previousData ? fmt(previousData.total_requests) : null),
-      metric('TOKENS USED', fmt(data.total_tokens), 'Actual usage across every configured organization', previousData ? fmt(previousData.total_tokens) : null),
+      metric('TOTAL REQUESTS', fmt(data.total_requests), 'Completed calls across the last 90 days', previousData ? fmt(previousData.total_requests) : null),
+      metric('TOKENS USED', fmt(data.total_tokens), 'Actual provider usage across the last 90 days', previousData ? fmt(previousData.total_tokens) : null),
       metric('ORCHESTRATOR', orchestrationValue, data.orchestration
         ? fmt(data.orchestration.healthy_workers) + ' / ' + fmt(data.orchestration.worker_accounts) + ' healthy worker organizations'
         : 'Coordinator pool status unavailable', previousData ? previousOrchestrationValue : null)
