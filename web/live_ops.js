@@ -25,17 +25,54 @@
   function rollingValue(value, previous, className) {
     const currentText = String(value == null ? '—' : value);
     const previousText = previous == null ? currentText : String(previous);
-    const wrap = node('span', 'ops-number-roll' + (className ? ' ' + className : ''));
+    const wrap = node('span', 'ops-counter' + (className ? ' ' + className : ''));
     wrap.setAttribute('aria-label', currentText);
-    if (previousText !== currentText) {
-      const oldValue = node('span', 'ops-number-old', previousText);
-      const nextValue = node('span', 'ops-number-new', currentText);
-      oldValue.setAttribute('aria-hidden', 'true');
-      nextValue.setAttribute('aria-hidden', 'true');
-      wrap.append(oldValue, nextValue);
-      wrap.classList.add('is-rolling');
-      window.setTimeout(() => wrap.classList.remove('is-rolling'), 620);
-    } else wrap.textContent = currentText;
+    if (previousText === currentText || window.matchMedia('(prefers-reduced-motion: reduce)').matches || !Element.prototype.animate) {
+      wrap.textContent = currentText;
+      return wrap;
+    }
+    const oldChars = Array.from(previousText);
+    const newChars = Array.from(currentText);
+    const width = Math.max(oldChars.length, newChars.length);
+    const oldPadded = oldChars.join('').padStart(width, ' ');
+    const newPadded = newChars.join('').padStart(width, ' ');
+    for (let i = 0; i < width; i += 1) {
+      const oldChar = oldPadded[i], newChar = newPadded[i];
+      const oldDigit = oldChar >= '0' && oldChar <= '9';
+      const newDigit = newChar >= '0' && newChar <= '9';
+      if (oldChar === newChar || (!oldDigit && !newDigit)) {
+        const fixed = node('span', 'ops-counter-char', newChar === ' ' ? '' : newChar);
+        if (newChar === ' ') fixed.classList.add('is-empty');
+        wrap.append(fixed);
+        continue;
+      }
+      const slot = node('span', 'ops-digit-window');
+      const outgoing = node('span', 'ops-digit-old', oldChar === ' ' ? '' : oldChar);
+      const incoming = node('span', 'ops-digit-new', newChar === ' ' ? '' : newChar);
+      if (oldChar === ' ') outgoing.classList.add('is-empty');
+      if (newChar === ' ') incoming.classList.add('is-empty');
+      slot.append(outgoing, incoming);
+      wrap.append(slot);
+      const oldNumber = oldDigit ? Number(oldChar) : 0;
+      const newNumber = newDigit ? Number(newChar) : 0;
+      const direction = newNumber >= oldNumber ? -1 : 1;
+      const easing = 'cubic-bezier(.2,.75,.25,1)';
+      outgoing.animate(
+        [{ transform: 'translateY(0%)', opacity: 1, filter: 'blur(0)' },
+         { transform: 'translateY(' + (-direction * 115) + '%)', opacity: 0, filter: 'blur(2px)' }],
+        { duration: 560, easing, fill: 'forwards', delay: i * 22 }
+      );
+      const animation = incoming.animate(
+        [{ transform: 'translateY(' + (direction * 115) + '%)', opacity: 0, filter: 'blur(2px)' },
+         { transform: 'translateY(0%)', opacity: 1, filter: 'blur(0)' }],
+        { duration: 620, easing, fill: 'forwards', delay: i * 22 }
+      );
+      animation.onfinish = () => {
+        if (!slot.isConnected) return;
+        slot.replaceChildren(node('span', 'ops-counter-char', newChar));
+        slot.className = 'ops-counter-char';
+      };
+    }
     return wrap;
   }
   function metric(label, value, detail, previousValue) {
