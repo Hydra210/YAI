@@ -16,6 +16,28 @@ _FALLBACK_TPM = max(1000, int(os.getenv("GROQ_TPM_LIMIT", "8000")))
 _TPM_UTILIZATION = min(0.95, max(0.50, float(os.getenv("GROQ_TPM_UTILIZATION", "0.82"))))
 _STATES: dict[str, dict] = {}
 _LOCK = asyncio.Lock()
+_USAGE_STORE = None
+
+
+def set_usage_store(store) -> None:
+    global _USAGE_STORE
+    _USAGE_STORE = store
+
+
+def _persist_usage(tokens: int) -> None:
+    store = _USAGE_STORE
+    if store is None:
+        return
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        return
+    async def write():
+        try:
+            await asyncio.to_thread(store.record_groq_usage, int(time.time()), max(0, int(tokens)))
+        except Exception as exc:
+            log.warning("could not persist Groq usage history (%s)", type(exc).__name__)
+    loop.create_task(write())
 
 
 def _key_id(key: str) -> str:
@@ -312,8 +334,11 @@ def record_response(key: str, model: str, headers, usage, key_label: str, status
     if request_limit is not None and state["requests_remaining"] is None:
         state["requests_remaining"] = request_limit
     state["last_usage"] = usage_data
+    actual_tokens = 0
     if usage_data and isinstance(usage_data.get("total_tokens"), int):
-        state["total_tokens"] += max(0, usage_data["total_tokens"])
+        actual_tokens = max(0, usage_data["total_tokens"])
+        state["total_tokens"] += actual_tokens
+    _persist_usage(actual_tokens if status == "success" else 0)
     state["last_model"] = model
     state["last_seen"] = now
     state["events"].appendleft({"at": time.time(), "key": key_label, "model": model,

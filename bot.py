@@ -304,6 +304,8 @@ YUKI_MEMORY_API_KEY = os.getenv("YUKI_MEMORY_API_KEY", "").strip()
 if not ((YUKI_MEMORY_URL and YUKI_MEMORY_API_KEY) or os.getenv("DATABASE_URL", "").strip()):
     raise SystemExit("Configure Cloudflare D1 (YUKI_MEMORY_URL and YUKI_MEMORY_API_KEY) before removing the legacy DATABASE_URL.")
 mem = Memory()
+mem.ensure_groq_usage_schema()
+groq_monitor.set_usage_store(mem)
 persona_store = PersonaStore()
 GROQ_KEYS = list(dict.fromkeys(
     k for k in re.split(r"[,\s]+", (os.getenv("GROQ_API_KEYS") or "") + "," + (os.getenv("GROQ_API_KEY") or "")) if k

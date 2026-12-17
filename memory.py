@@ -613,6 +613,64 @@ class Memory:
         )
 
 
+    def ensure_groq_usage_schema(self):
+        self._exec(
+            "CREATE TABLE IF NOT EXISTS groq_usage_hourly ("
+            " bucket_ts BIGINT PRIMARY KEY, tokens BIGINT NOT NULL DEFAULT 0, "
+            " requests BIGINT NOT NULL DEFAULT 0)"
+        )
+        self._exec("CREATE INDEX IF NOT EXISTS idx_groq_usage_bucket ON groq_usage_hourly(bucket_ts)")
+        self._exec("DELETE FROM groq_usage_hourly WHERE bucket_ts < %s", (int(time.time()) - 90 * 86400,))
+        self._groq_usage_last_prune = int(time.time())
+
+    def record_groq_usage(self, timestamp, tokens):
+        now = int(timestamp)
+        bucket = now - (now % 3600)
+        self._exec(
+            "INSERT INTO groq_usage_hourly(bucket_ts, tokens, requests) VALUES (%s, %s, 1) "
+            "ON CONFLICT(bucket_ts) DO UPDATE SET tokens = groq_usage_hourly.tokens + EXCLUDED.tokens, "
+            "requests = groq_usage_hourly.requests + 1",
+            (bucket, max(0, int(tokens))),
+        )
+        if now - getattr(self, "_groq_usage_last_prune", 0) >= 3600:
+            self._exec("DELETE FROM groq_usage_hourly WHERE bucket_ts < %s", (now - 90 * 86400,))
+            self._groq_usage_last_prune = now
+
+    def groq_usage_history(self, days=90):
+        days = max(1, min(int(days), 90))
+        now = int(time.time())
+        since = now - days * 86400
+        bucket_seconds = 3600 if days <= 1 else (21600 if days <= 7 else 86400)
+        rows = self._all(
+            "SELECT CAST(bucket_ts / %s AS INTEGER) * %s AS bucket_ts, "
+            "SUM(tokens) AS tokens, SUM(requests) AS requests "
+            "FROM groq_usage_hourly WHERE bucket_ts >= %s "
+            "GROUP BY CAST(bucket_ts / %s AS INTEGER) "
+            "ORDER BY bucket_ts ASC",
+            (bucket_seconds, bucket_seconds, since, bucket_seconds),
+        )
+        totals = self._one(
+            "SELECT COALESCE(SUM(tokens), 0) AS tokens, COALESCE(SUM(requests), 0) AS requests "
+            "FROM groq_usage_hourly WHERE bucket_ts >= %s", (since,)
+        ) or {}
+        by_bucket = {int(row["bucket_ts"]): row for row in rows}
+        first_bucket = since - (since % bucket_seconds)
+        points = []
+        for bucket in range(first_bucket, now + 1, bucket_seconds):
+            row = by_bucket.get(bucket, {})
+            points.append({
+                "at": bucket,
+                "tokens": int(row.get("tokens") or 0),
+                "requests": int(row.get("requests") or 0),
+            })
+        return {
+            "days": days,
+            "bucket_seconds": bucket_seconds,
+            "tokens": int(totals.get("tokens") or 0),
+            "requests": int(totals.get("requests") or 0),
+            "points": points,
+        }
+
     def store_temp_file(self, user_id, filename, data, content_type="application/octet-stream"):
         now = int(time.time())
         row = self._one(
