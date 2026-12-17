@@ -11,6 +11,7 @@ import dashboard_settings as ds
 import channel_policy
 import memory
 import moderation
+import slang
 
 
 class Memory:
@@ -350,6 +351,45 @@ class DashboardTests(unittest.IsolatedAsyncioTestCase):
 
         thread = SimpleNamespace(id=451, parent_id=450, parent=child, category_id=None)
         self.assertTrue(self.mod.channel_exempt(thread, self.gid))
+
+    async def test_discord_by_category_mapping_covers_child_channels_without_category_attributes(self):
+        category = self.g.channels[1]
+        category.type = SimpleNamespace(name="category")
+        child = Channel(452, "grouped-child")
+        self.g.channels.append(child)
+        self.g.by_category = lambda: [(category, [child])]
+
+        fields = await self.fields()
+        for key in ("yuki_talk_channels", "exempt_channels", "slang_off_channels"):
+            options = {option["value"]: option for option in fields[key]["options"]}
+            self.assertTrue(options["402"]["is_category"])
+            self.assertEqual(options["452"]["category_id"], "402")
+
+    async def test_category_property_fallback_covers_every_exclusion_setting_and_threads(self):
+        category = SimpleNamespace(id=402)
+        self.g.channels[1].type = SimpleNamespace(name="category")
+        child = Channel(450, "category-child")
+        child.category = category
+        self.g.channels.append(child)
+
+        fields = await self.fields()
+        for key in ("yuki_talk_channels", "exempt_channels", "slang_off_channels"):
+            options = {option["value"]: option for option in fields[key]["options"]}
+            self.assertEqual(options["450"]["category_id"], "402")
+
+        self.mem.data[self.gid]["yuki_talk_channels"] = [402]
+        self.assertFalse(channel_policy.conversation_allowed(self.mem, self.g, child))
+        thread = SimpleNamespace(id=451, parent_id=450, parent=child, category_id=None)
+        self.assertFalse(channel_policy.conversation_allowed(self.mem, self.g, thread))
+
+        self.mem.data[self.gid]["exempt_channels"] = [402]
+        self.assertTrue(self.mod.channel_exempt(child, self.gid))
+        self.assertTrue(self.mod.channel_exempt(thread, self.gid))
+
+        self.mem.data[self.gid]["slang_settings"] = {"off_channels": [402]}
+        slang_mod = slang.Slang(None, self.mem, None, None, self.mod)
+        self.assertTrue(slang_mod.channel_off(child, self.gid))
+        self.assertTrue(slang_mod.channel_off(thread, self.gid))
 
     async def test_yuki_quiet_channels_can_exceed_fifty_selections(self):
         self.g.channels.extend(Channel(500 + i, f"room-{i}") for i in range(60))

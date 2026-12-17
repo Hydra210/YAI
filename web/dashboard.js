@@ -785,12 +785,12 @@
         value: String(option.value),
         label: option.label == null ? String(option.value) : String(option.label),
         isCategory: option.is_category === true,
-        categoryId: option.category_id == null ? '' : String(option.category_id),
+        categoryId: option.category_id != null ? String(option.category_id) : (option.parent_category_id != null ? String(option.parent_category_id) : ''),
       })) : [];
       const selected = Array.isArray(value) ? value.map(String) : [];
       selected.forEach((item) => { if (!options.some((option) => option.value === item)) options.push({ value: item, label: `${item} (current selection)`, isCategory: false, categoryId: '' }); });
       if (!options.length) group.append(el('div', 'empty-options', 'No options are available.'));
-      const categoryAwareField = ['yuki_talk_channels', 'exempt_channels'].includes(field.key);
+      const categoryAwareField = ['yuki_talk_channels', 'exempt_channels', 'slang_off_channels'].includes(field.key);
       let categorySelection = new Set(options.filter((option) => option.isCategory && selected.includes(option.value)).map((option) => option.value));
       const checkboxes = [];
       const refreshCategoryCoverage = (activeSelection) => {
@@ -800,6 +800,7 @@
           input.disabled = disabled || covered;
           input.checked = activeSelection.includes(option.value);
           optionLabel.classList.toggle('multi-option-covered', covered);
+          optionLabel.setAttribute('aria-disabled', String(disabled || covered));
         });
       };
       options.forEach((option) => {
@@ -810,6 +811,7 @@
         input.checked = selected.includes(option.value);
         const coveredByCategory = categoryAwareField && !!option.categoryId && categorySelection.has(option.categoryId);
         input.disabled = disabled || coveredByCategory;
+        optionLabel.setAttribute('aria-disabled', String(disabled || coveredByCategory));
         if (coveredByCategory) optionLabel.classList.add('multi-option-covered');
         checkboxes.push({ input, option, optionLabel });
         input.addEventListener('change', () => {
