@@ -649,13 +649,22 @@ class Memory:
             "SELECT COALESCE(SUM(tokens), 0) AS tokens, COALESCE(SUM(requests), 0) AS requests "
             "FROM groq_usage_hourly WHERE bucket_ts >= %s", (since,)
         ) or {}
+        by_bucket = {int(row["bucket_ts"]): row for row in rows}
+        first_bucket = since - (since % bucket_seconds)
+        points = []
+        for bucket in range(first_bucket, now + 1, bucket_seconds):
+            row = by_bucket.get(bucket, {})
+            points.append({
+                "at": bucket,
+                "tokens": int(row.get("tokens") or 0),
+                "requests": int(row.get("requests") or 0),
+            })
         return {
             "days": days,
             "bucket_seconds": bucket_seconds,
             "tokens": int(totals.get("tokens") or 0),
             "requests": int(totals.get("requests") or 0),
-            "points": [{"at": int(row["bucket_ts"]), "tokens": int(row["tokens"] or 0),
-                        "requests": int(row["requests"] or 0)} for row in rows],
+            "points": points,
         }
 
     def store_temp_file(self, user_id, filename, data, content_type="application/octet-stream"):
