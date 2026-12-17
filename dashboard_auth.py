@@ -180,6 +180,7 @@ class _Dashboard:
         self.statistics_cache = None
         self.statistics_cache_until = 0.0
         self.statistics_lock = asyncio.Lock()
+        self.usage_history_cache = {}
         self.discord_global_cooldown_until = 0.0
         self.discord_route_cooldowns = {}
         self.session_cookie = "__Host-yai_dashboard" if self.config and self.config.secure else "yai_dashboard"
@@ -721,6 +722,33 @@ class _Dashboard:
         else:
             telemetry["orchestration"] = {"enabled": False, "coordinator_accounts": 0,
                 "healthy_coordinators": 0, "worker_accounts": len(keys), "healthy_workers": len(keys)}
+        memory_store = getattr(self.context, "mem", None)
+        if memory_store is not None:
+            try:
+                raw_days = request.query.get("days", "90")
+                days = int(raw_days)
+                if days not in {1, 7, 30, 90}:
+                    raise ValueError()
+            except (TypeError, ValueError):
+                raise web.HTTPBadRequest(text="days must be 1, 7, 30, or 90") from None
+            now_mono = time.monotonic()
+            cached = self.usage_history_cache.get(days)
+            if not cached or cached.get("expires", 0) <= now_mono:
+                history_90d, selected_history = await asyncio.gather(
+                    asyncio.to_thread(memory_store.groq_usage_history, 90),
+                    asyncio.to_thread(memory_store.groq_usage_history, days),
+                )
+                cached = {
+                    "expires": now_mono + 20,
+                    "total_tokens": history_90d["tokens"],
+                    "total_requests": history_90d["requests"],
+                    "history": selected_history,
+                }
+                self.usage_history_cache[days] = cached
+            telemetry["total_tokens"] = cached["total_tokens"]
+            telemetry["total_requests"] = cached["total_requests"]
+            telemetry["usage_history"] = cached["history"]
+            telemetry["usage_history_retention_days"] = 90
         return web.json_response(telemetry)
 
     async def guilds(self, request):
