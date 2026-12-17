@@ -30,25 +30,62 @@
     return card;
   }
   function animateCounters(root, previous) {
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     root.querySelectorAll('[data-counter-key]').forEach((element) => {
       const key = element.dataset.counterKey;
       const next = element.textContent;
       const before = previous.get(key);
-      if (before == null || before === next || !element.animate || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-      const oldValue = node('span', 'ops-counter-old', before);
-      const newValue = node('span', 'ops-counter-new', next);
-      element.replaceChildren(oldValue, newValue);
-      oldValue.animate(
-        [{ transform: 'translateY(0)', opacity: 1 }, { transform: 'translateY(110%)', opacity: 0 }],
-        { duration: 420, easing: 'cubic-bezier(.22,.8,.25,1)' }
-      );
-      const incoming = newValue.animate(
-        [{ transform: 'translateY(-110%)', opacity: 0 }, { transform: 'translateY(0)', opacity: 1 }],
-        { duration: 460, easing: 'cubic-bezier(.16,1,.3,1)' }
-      );
-      incoming.onfinish = () => {
-        if (element.isConnected) element.textContent = next;
-      };
+      element.replaceChildren();
+      element.classList.add('ops-counter');
+      element.setAttribute('aria-label', next);
+      if (before == null || before === next || reduceMotion || !element.animate) {
+        element.textContent = next;
+        return;
+      }
+      const oldChars = Array.from(before);
+      const newChars = Array.from(next);
+      const width = Math.max(oldChars.length, newChars.length);
+      const oldPadded = oldChars.join('').padStart(width, ' ');
+      const newPadded = newChars.join('').padStart(width, ' ');
+      const fragment = document.createDocumentFragment();
+      for (let i = 0; i < width; i += 1) {
+        const oldChar = oldPadded[i], newChar = newPadded[i];
+        const oldIsDigit = oldChar >= '0' && oldChar <= '9';
+        const newIsDigit = newChar >= '0' && newChar <= '9';
+        if (oldChar === newChar || (!oldIsDigit && !newIsDigit)) {
+          const fixed = node('span', 'ops-counter-char', newChar === ' ' ? '' : newChar);
+          if (newChar === ' ') fixed.classList.add('is-empty');
+          fragment.append(fixed);
+          continue;
+        }
+        const slot = node('span', 'ops-digit-window');
+        const oldDigit = node('span', 'ops-digit-old', oldChar === ' ' ? '' : oldChar);
+        const newDigit = node('span', 'ops-digit-new', newChar === ' ' ? '' : newChar);
+        if (oldChar === ' ') oldDigit.classList.add('is-empty');
+        if (newChar === ' ') newDigit.classList.add('is-empty');
+        slot.append(oldDigit, newDigit);
+        fragment.append(slot);
+        const oldNumber = oldIsDigit ? Number(oldChar) : 0;
+        const newNumber = newIsDigit ? Number(newChar) : 0;
+        const direction = newNumber >= oldNumber ? -1 : 1;
+        const easing = 'cubic-bezier(.2,.75,.25,1)';
+        oldDigit.animate(
+          [{ transform: 'translateY(0%)', opacity: 1, filter: 'blur(0)' },
+           { transform: 'translateY(' + (-direction * 115) + '%)', opacity: 0, filter: 'blur(2px)' }],
+          { duration: 560, easing, fill: 'forwards', delay: i * 22 }
+        );
+        const incoming = newDigit.animate(
+          [{ transform: 'translateY(' + (direction * 115) + '%)', opacity: 0, filter: 'blur(2px)' },
+           { transform: 'translateY(0%)', opacity: 1, filter: 'blur(0)' }],
+          { duration: 620, easing, fill: 'forwards', delay: i * 22 }
+        );
+        incoming.onfinish = () => {
+          if (!slot.isConnected) return;
+          slot.replaceChildren(node('span', 'ops-counter-char', newChar));
+          slot.className = 'ops-counter-char';
+        };
+      }
+      element.append(fragment);
     });
   }
   function quota(label, remaining, limit, suffix) {
