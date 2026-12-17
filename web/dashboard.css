@@ -484,3 +484,34 @@ a { color: inherit; }
 }
 
 [executed on device: nobara-pc (18f85b29-ac16-4b22-8fc7-2412b6abbcc6)]
+/* Dashboard-wide motion system: restrained, quick, and reduced-motion aware */
+:root{--motion-fast:160ms;--motion-medium:240ms;--motion-ease:cubic-bezier(.2,.75,.25,1)}
+@keyframes dashboard-enter{from{opacity:0;transform:translateY(9px)}to{opacity:1;transform:translateY(0)}}
+@keyframes dashboard-soft-in{from{opacity:0}to{opacity:1}}
+.app-shell{animation:dashboard-soft-in .32s ease-out both}
+.workspace>.content-wrap,.workspace>.empty-state{animation:dashboard-enter .42s var(--motion-ease) both}
+.page-heading,.breadcrumb{animation:dashboard-soft-in .38s ease-out both}
+.section-grid>.section-card,.statistics-metrics>.statistics-summary{animation:dashboard-enter .42s var(--motion-ease) both}
+.section-grid>.section-card:nth-child(2),.statistics-metrics>.statistics-summary:nth-child(2){animation-delay:45ms}
+.section-grid>.section-card:nth-child(3),.statistics-metrics>.statistics-summary:nth-child(3){animation-delay:90ms}
+.section-grid>.section-card:nth-child(4){animation-delay:135ms}
+.panel,.server-summary{transition:border-color var(--motion-medium) ease,background var(--motion-medium) ease,box-shadow var(--motion-medium) ease,transform var(--motion-medium) var(--motion-ease)}
+.panel:hover{border-color:#363636}
+.section-card{transition:transform var(--motion-medium) var(--motion-ease),border-color var(--motion-medium) ease,background var(--motion-medium) ease,box-shadow var(--motion-medium) ease}
+.section-card:active:not(:disabled){transform:translateY(0) scale(.992)}
+.nav-item{transition:background var(--motion-fast) ease,border-color var(--motion-fast) ease,color var(--motion-fast) ease,transform var(--motion-fast) var(--motion-ease)}
+.nav-item:active:not(:disabled){transform:scale(.985)}
+.button,.top-signout,.cookie-accept{transition:background var(--motion-fast) ease,border-color var(--motion-fast) ease,color var(--motion-fast) ease,transform var(--motion-fast) var(--motion-ease),box-shadow var(--motion-fast) ease}
+.button:active:not(:disabled),.top-signout:active:not(:disabled),.cookie-accept:active:not(:disabled){transform:translateY(1px) scale(.985)}
+.server-picker{transition:border-color var(--motion-fast) ease,background var(--motion-fast) ease,box-shadow var(--motion-fast) ease}
+.server-picker:focus-within{box-shadow:0 0 0 3px #ffffff12}
+.toggle-track,.toggle-track::before{transition:background var(--motion-medium) var(--motion-ease),border-color var(--motion-medium) ease,transform var(--motion-medium) var(--motion-ease)}
+.multi-option{transition:background var(--motion-fast) ease,color var(--motion-fast) ease,opacity var(--motion-fast) ease}
+.field-row{transition:background var(--motion-fast) ease}
+.field-row:focus-within{background:#ffffff04}
+.alert{animation:dashboard-enter .28s var(--motion-ease) both}
+.spinner{will-change:transform}
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
+  .workspace>.content-wrap,.workspace>.empty-state,.section-grid>.section-card,.statistics-metrics>.statistics-summary{transform:none!important;opacity:1!important}
+}
