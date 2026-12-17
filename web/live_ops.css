@@ -72,3 +72,22 @@
 .ops-digit-new{z-index:2}
 .ops-digit-old.is-empty,.ops-digit-new.is-empty{visibility:hidden}
 @media(prefers-reduced-motion:reduce){.ops-digit-old,.ops-digit-new{animation:none!important}}
+
+
+/* Gentle dashboard entrance and interaction polish. */
+.ops-page>.breadcrumb,.ops-heading,.ops-section-head,.ops-feed,.ops-privacy-note{animation:ops-fade-up .42s cubic-bezier(.2,.75,.25,1) both}
+.ops-metric{animation:ops-card-enter .48s cubic-bezier(.2,.75,.25,1) both}
+.ops-metric:nth-child(2){animation-delay:35ms}.ops-metric:nth-child(3){animation-delay:70ms}.ops-metric:nth-child(4){animation-delay:105ms}.ops-metric:nth-child(5){animation-delay:140ms}.ops-metric:nth-child(6){animation-delay:175ms}.ops-metric:nth-child(7){animation-delay:210ms}
+.ops-key-card{animation:ops-card-enter .5s cubic-bezier(.2,.75,.25,1) both}
+.ops-key-card:nth-child(3n+2){animation-delay:45ms}.ops-key-card:nth-child(3n){animation-delay:90ms}
+.ops-event{animation:ops-fade-up .3s ease-out both}
+@keyframes ops-fade-up{from{opacity:0;transform:translateY(7px)}to{opacity:1;transform:translateY(0)}}
+@keyframes ops-card-enter{from{opacity:0;transform:translateY(12px) scale(.992)}to{opacity:1;transform:translateY(0) scale(1)}}
+.ops-key-card,.ops-metric{transition:transform .24s cubic-bezier(.2,.75,.25,1),border-color .24s ease,background .24s ease,box-shadow .24s ease}
+.ops-key-card:hover{transform:translateY(-2px);border-color:#505050;box-shadow:0 10px 28px #0003}
+.ops-metric:hover{transform:translateY(-2px);border-color:#454545}
+.ops-quota-fill{transition:width .55s cubic-bezier(.2,.75,.25,1),background .25s ease}
+@media(prefers-reduced-motion:reduce){
+ .ops-page>.breadcrumb,.ops-heading,.ops-section-head,.ops-feed,.ops-privacy-note,.ops-metric,.ops-key-card,.ops-event{animation:none!important;transition:none!important;transform:none!important}
+ .ops-digit-old,.ops-digit-new{animation:none!important}
+}
