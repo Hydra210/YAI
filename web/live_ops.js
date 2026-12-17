@@ -24,8 +24,32 @@
   }
   function metric(label, value, detail) {
     const card = node('div', 'ops-metric');
-    card.append(node('span', 'ops-metric-label', label), node('strong', 'ops-metric-value', value), node('span', 'ops-metric-detail', detail || ''));
+    const number = node('strong', 'ops-metric-value ops-counter', value);
+    number.dataset.counterKey = 'metric:' + label;
+    card.append(node('span', 'ops-metric-label', label), number, node('span', 'ops-metric-detail', detail || ''));
     return card;
+  }
+  function animateCounters(root, previous) {
+    root.querySelectorAll('[data-counter-key]').forEach((element) => {
+      const key = element.dataset.counterKey;
+      const next = element.textContent;
+      const before = previous.get(key);
+      if (before == null || before === next || !element.animate || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      const oldValue = node('span', 'ops-counter-old', before);
+      const newValue = node('span', 'ops-counter-new', next);
+      element.replaceChildren(oldValue, newValue);
+      oldValue.animate(
+        [{ transform: 'translateY(0)', opacity: 1 }, { transform: 'translateY(110%)', opacity: 0 }],
+        { duration: 420, easing: 'cubic-bezier(.22,.8,.25,1)' }
+      );
+      const incoming = newValue.animate(
+        [{ transform: 'translateY(-110%)', opacity: 0 }, { transform: 'translateY(0)', opacity: 1 }],
+        { duration: 460, easing: 'cubic-bezier(.16,1,.3,1)' }
+      );
+      incoming.onfinish = () => {
+        if (element.isConnected) element.textContent = next;
+      };
+    });
   }
   function quota(label, remaining, limit, suffix) {
     const wrap = node('div', 'ops-quota');
@@ -44,6 +68,7 @@
   function render(data) {
     const host = $('#workspace-content');
     if (!host) return;
+    const previousCounters = new Map(Array.from(host.querySelectorAll('[data-counter-key]')).map((element) => [element.dataset.counterKey, element.textContent]));
     host.replaceChildren();
     const page = node('div', 'content-wrap ops-page');
     const crumb = node('div', 'breadcrumb');
@@ -94,7 +119,9 @@
       mini.replaceChildren();
       [['in flight', pool.in_flight], ['requests', pool.requests], ['tokens', pool.tokens]].forEach(([label, value]) => {
         const item = node('div', 'ops-key-stat');
-        item.append(node('strong', '', fmt(value)), node('span', '', label)); mini.append(item);
+        const number = node('strong', 'ops-counter', fmt(value));
+        number.dataset.counterKey = 'pool:' + String(pool.id || pool.label || pool.model || 'account') + ':' + label;
+        item.append(number, node('span', '', label)); mini.append(item);
       });
       card.append(mini);
       card.append(quota('TOKENS / MINUTE REMAINING', pool.tpm_remaining, pool.tpm_limit));
@@ -123,6 +150,7 @@
     const note = node('p', 'ops-privacy-note', 'Privacy: this page never displays API keys, prompts, message contents, or private model reasoning. It only shows runtime activity, provider quota snapshots, model names, and token counts.');
     page.append(note);
     host.append(page);
+    animateCounters(page, previousCounters);
   }
   async function refresh() {
     if (loading || !active) return;
