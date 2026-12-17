@@ -102,12 +102,12 @@
     track.append(fill); wrap.append(track);
     return wrap;
   }
-  function render(data) {
+  function render(data, previousData = null) {
     const host = $('#workspace-content');
     if (!host) return;
     const previousCounters = new Map(Array.from(host.querySelectorAll('[data-counter-key]')).map((element) => [element.dataset.counterKey, element.textContent]));
     host.replaceChildren();
-    const page = node('div', 'content-wrap ops-page');
+    const page = node('div', 'content-wrap ops-page' + (previousData ? '' : ' ops-first-render'));
     const crumb = node('div', 'breadcrumb');
     crumb.append(node('span', '', 'dashboard'), node('span', 'slash', '/'), node('span', 'current', 'live operations'));
     page.append(crumb);
@@ -199,8 +199,9 @@
         nav.remove();
         return;
       }
+      const previousData = lastData;
       lastData = data;
-      render(data);
+      render(data, previousData);
       nav.classList.add('ready');
     } catch (error) {
       const host = $('#workspace-content');
