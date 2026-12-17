@@ -64,9 +64,9 @@
 
 /* Smooth odometer-style value changes */
 .ops-number-roll{position:relative;display:inline-block;overflow:hidden;vertical-align:bottom;line-height:1.12;min-height:1.12em;isolation:isolate}
-.ops-number-roll.is-rolling{min-width:1ch}
+.ops-number-roll.is-rolling{display:grid;min-width:1ch}
 .ops-number-roll .ops-number-old,.ops-number-roll .ops-number-new{display:block;white-space:nowrap}
-.ops-number-roll.is-rolling .ops-number-old,.ops-number-roll.is-rolling .ops-number-new{position:absolute;inset:0 auto auto 0}
+.ops-number-roll.is-rolling .ops-number-old,.ops-number-roll.is-rolling .ops-number-new{position:relative;grid-area:1 / 1}
 .ops-number-roll.is-rolling .ops-number-old{animation:ops-roll-out .52s cubic-bezier(.2,.75,.25,1) both}
 .ops-number-roll.is-rolling .ops-number-new{animation:ops-roll-in .52s cubic-bezier(.2,.75,.25,1) both}
 @keyframes ops-roll-out{from{transform:translateY(0);opacity:1;filter:blur(0)}to{transform:translateY(105%);opacity:0;filter:blur(2px)}}
