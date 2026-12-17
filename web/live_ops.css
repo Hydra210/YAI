@@ -71,14 +71,16 @@
 .ops-number-roll.is-rolling .ops-number-new{animation:ops-roll-in .52s cubic-bezier(.2,.75,.25,1) both}
 @keyframes ops-roll-out{from{transform:translateY(0);opacity:1;filter:blur(0)}to{transform:translateY(105%);opacity:0;filter:blur(2px)}}
 @keyframes ops-roll-in{from{transform:translateY(-105%);opacity:0;filter:blur(2px)}to{transform:translateY(0);opacity:1;filter:blur(0)}}
-.ops-metric{animation:ops-card-in .45s cubic-bezier(.2,.75,.25,1) both}
-.ops-metric:nth-child(2){animation-delay:35ms}.ops-metric:nth-child(3){animation-delay:70ms}.ops-metric:nth-child(4){animation-delay:105ms}.ops-metric:nth-child(5){animation-delay:140ms}.ops-metric:nth-child(6){animation-delay:175ms}.ops-metric:nth-child(7){animation-delay:210ms}
-.ops-key-card{animation:ops-card-in .48s cubic-bezier(.2,.75,.25,1) both}
-.ops-key-card:nth-child(3n+2){animation-delay:45ms}.ops-key-card:nth-child(3n){animation-delay:90ms}
-.ops-event{animation:ops-event-in .3s ease-out both}
+.ops-first-render .ops-metric{animation:ops-card-in .45s cubic-bezier(.2,.75,.25,1) both}
+.ops-first-render .ops-metric:nth-child(2){animation-delay:35ms}.ops-first-render .ops-metric:nth-child(3){animation-delay:70ms}.ops-first-render .ops-metric:nth-child(4){animation-delay:105ms}.ops-first-render .ops-metric:nth-child(5){animation-delay:140ms}.ops-first-render .ops-metric:nth-child(6){animation-delay:175ms}.ops-first-render .ops-metric:nth-child(7){animation-delay:210ms}
+.ops-first-render .ops-key-card{animation:ops-card-in .48s cubic-bezier(.2,.75,.25,1) both}
+.ops-first-render .ops-key-card:nth-child(3n+2){animation-delay:45ms}.ops-first-render .ops-key-card:nth-child(3n){animation-delay:90ms}
+.ops-first-render .ops-event{animation:ops-event-in .3s ease-out both}
 @keyframes ops-card-in{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:translateY(0)}}
 @keyframes ops-event-in{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
 .ops-key-card,.ops-metric,.ops-event{transition:transform .22s ease,border-color .22s ease,background .22s ease,box-shadow .22s ease}
 .ops-key-card:hover{transform:translateY(-2px);border-color:#555}
 .ops-metric:hover{border-color:#444;transform:translateY(-2px)}
 @media(prefers-reduced-motion:reduce){.ops-number-roll.is-rolling .ops-number-old,.ops-number-roll.is-rolling .ops-number-new,.ops-metric,.ops-key-card,.ops-event,.ops-live-indicator{animation:none!important;transition:none!important}.ops-number-roll.is-rolling .ops-number-old{display:none}.ops-number-roll.is-rolling .ops-number-new{position:static}}
+
+.ops-key-stat .ops-number-roll{color:#eee;font-size:16px;font-weight:700;font-variant-numeric:tabular-nums}
