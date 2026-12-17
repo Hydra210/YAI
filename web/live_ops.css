@@ -84,3 +84,16 @@
 @media(prefers-reduced-motion:reduce){.ops-number-roll.is-rolling .ops-number-old,.ops-number-roll.is-rolling .ops-number-new,.ops-metric,.ops-key-card,.ops-event,.ops-live-indicator{animation:none!important;transition:none!important}.ops-number-roll.is-rolling .ops-number-old{display:none}.ops-number-roll.is-rolling .ops-number-new{position:static}}
 
 .ops-key-stat .ops-number-roll{color:#eee;font-size:16px;font-weight:700;font-variant-numeric:tabular-nums}
+
+
+/* Independent, clipped digit wheels. Old/new glyphs share one fixed-height slot. */
+.ops-counter{position:relative;display:inline-flex;align-items:baseline;vertical-align:bottom;white-space:nowrap;overflow:visible;line-height:1.12;font-variant-numeric:tabular-nums}
+.ops-counter-char{position:relative;display:inline-block;white-space:pre;min-width:0}
+.ops-counter-char.is-empty{width:.56em}
+.ops-digit-window{position:relative;display:inline-block;overflow:hidden;vertical-align:bottom;height:1.12em;min-width:.56em;line-height:1.12em;white-space:pre}
+.ops-digit-old,.ops-digit-new{position:absolute;inset:0;display:block;text-align:center;line-height:1.12em;white-space:pre;will-change:transform,opacity,filter}
+.ops-digit-old{z-index:1}.ops-digit-new{z-index:2}
+.ops-digit-old.is-empty,.ops-digit-new.is-empty{visibility:hidden}
+.ops-metric-value.ops-counter{display:inline-flex}
+.ops-key-stat .ops-counter{color:#eee;font-size:16px;font-weight:700;font-variant-numeric:tabular-nums}
+@media(prefers-reduced-motion:reduce){.ops-digit-old,.ops-digit-new{animation:none!important;transition:none!important}}
