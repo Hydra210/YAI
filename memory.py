@@ -620,6 +620,8 @@ class Memory:
             " requests BIGINT NOT NULL DEFAULT 0)"
         )
         self._exec("CREATE INDEX IF NOT EXISTS idx_groq_usage_bucket ON groq_usage_hourly(bucket_ts)")
+        self._exec("DELETE FROM groq_usage_hourly WHERE bucket_ts < %s", (int(time.time()) - 90 * 86400,))
+        self._groq_usage_last_prune = int(time.time())
 
     def record_groq_usage(self, timestamp, tokens):
         now = int(timestamp)
@@ -630,7 +632,9 @@ class Memory:
             "requests = groq_usage_hourly.requests + 1",
             (bucket, max(0, int(tokens))),
         )
-        self._exec("DELETE FROM groq_usage_hourly WHERE bucket_ts < %s", (now - 90 * 86400,))
+        if now - getattr(self, "_groq_usage_last_prune", 0) >= 3600:
+            self._exec("DELETE FROM groq_usage_hourly WHERE bucket_ts < %s", (now - 90 * 86400,))
+            self._groq_usage_last_prune = now
 
     def groq_usage_history(self, days=90):
         days = max(1, min(int(days), 90))
