@@ -61,7 +61,7 @@
     const host = $('#workspace-content');
     if (!host) return;
     host.replaceChildren();
-    const page = node('div', 'content-wrap ops-page');
+    const page = node('div', 'content-wrap ops-page' + (previousData ? '' : ' ops-first-render'));
     const crumb = node('div', 'breadcrumb');
     crumb.append(node('span', '', 'dashboard'), node('span', 'slash', '/'), node('span', 'current', 'live operations'));
     page.append(crumb);
