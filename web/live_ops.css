@@ -77,9 +77,9 @@
 /* Gentle dashboard entrance and interaction polish. */
 .ops-first-render>.breadcrumb,.ops-first-render>.ops-heading,.ops-first-render>.ops-section-head,.ops-first-render>.ops-feed,.ops-first-render>.ops-privacy-note{animation:ops-fade-up .42s cubic-bezier(.2,.75,.25,1) both}
 .ops-first-render .ops-metric{animation:ops-card-enter .48s cubic-bezier(.2,.75,.25,1) both}
-.ops-metric:nth-child(2){animation-delay:35ms}.ops-metric:nth-child(3){animation-delay:70ms}.ops-metric:nth-child(4){animation-delay:105ms}.ops-metric:nth-child(5){animation-delay:140ms}.ops-metric:nth-child(6){animation-delay:175ms}.ops-metric:nth-child(7){animation-delay:210ms}
+.ops-first-render .ops-metric:nth-child(2){animation-delay:35ms}.ops-first-render .ops-metric:nth-child(3){animation-delay:70ms}.ops-first-render .ops-metric:nth-child(4){animation-delay:105ms}.ops-first-render .ops-metric:nth-child(5){animation-delay:140ms}.ops-first-render .ops-metric:nth-child(6){animation-delay:175ms}.ops-first-render .ops-metric:nth-child(7){animation-delay:210ms}
 .ops-first-render .ops-key-card{animation:ops-card-enter .5s cubic-bezier(.2,.75,.25,1) both}
-.ops-key-card:nth-child(3n+2){animation-delay:45ms}.ops-key-card:nth-child(3n){animation-delay:90ms}
+.ops-first-render .ops-key-card:nth-child(3n+2){animation-delay:45ms}.ops-first-render .ops-key-card:nth-child(3n){animation-delay:90ms}
 .ops-first-render .ops-event{animation:ops-fade-up .3s ease-out both}
 @keyframes ops-fade-up{from{opacity:0;transform:translateY(7px)}to{opacity:1;transform:translateY(0)}}
 @keyframes ops-card-enter{from{opacity:0;transform:translateY(12px) scale(.992)}to{opacity:1;transform:translateY(0) scale(1)}}
