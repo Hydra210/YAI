@@ -734,10 +734,14 @@ class _Dashboard:
             now_mono = time.monotonic()
             cached = self.usage_history_cache.get(days)
             if not cached or cached.get("expires", 0) <= now_mono:
-                history_90d, selected_history = await asyncio.gather(
-                    asyncio.to_thread(memory_store.groq_usage_history, 90),
-                    asyncio.to_thread(memory_store.groq_usage_history, days),
-                )
+                if days == 90:
+                    history_90d = await asyncio.to_thread(memory_store.groq_usage_history, 90)
+                    selected_history = history_90d
+                else:
+                    history_90d, selected_history = await asyncio.gather(
+                        asyncio.to_thread(memory_store.groq_usage_history, 90),
+                        asyncio.to_thread(memory_store.groq_usage_history, days),
+                    )
                 cached = {
                     "expires": now_mono + 20,
                     "total_tokens": history_90d["tokens"],
