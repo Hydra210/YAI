@@ -338,8 +338,7 @@ def record_response(key: str, model: str, headers, usage, key_label: str, status
     if usage_data and isinstance(usage_data.get("total_tokens"), int):
         actual_tokens = max(0, usage_data["total_tokens"])
         state["total_tokens"] += actual_tokens
-        if status == "success":
-            _persist_usage(actual_tokens)
+        _persist_usage(actual_tokens if status == "success" else 0)
     state["last_model"] = model
     state["last_seen"] = now
     state["events"].appendleft({"at": time.time(), "key": key_label, "model": model,
