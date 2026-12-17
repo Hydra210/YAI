@@ -61,3 +61,24 @@
 .live-ops-live-dot{width:6px;height:6px;border-radius:50%;background:#777;margin-left:auto;flex:none}
 .live-ops-nav.ready .live-ops-live-dot{background:#a6d8b2;box-shadow:0 0 9px #a6d8b288}
 .ops-quota-fill.w-0{width:0%}.ops-quota-fill.w-5{width:5%}.ops-quota-fill.w-10{width:10%}.ops-quota-fill.w-15{width:15%}.ops-quota-fill.w-20{width:20%}.ops-quota-fill.w-25{width:25%}.ops-quota-fill.w-30{width:30%}.ops-quota-fill.w-35{width:35%}.ops-quota-fill.w-40{width:40%}.ops-quota-fill.w-45{width:45%}.ops-quota-fill.w-50{width:50%}.ops-quota-fill.w-55{width:55%}.ops-quota-fill.w-60{width:60%}.ops-quota-fill.w-65{width:65%}.ops-quota-fill.w-70{width:70%}.ops-quota-fill.w-75{width:75%}.ops-quota-fill.w-80{width:80%}.ops-quota-fill.w-85{width:85%}.ops-quota-fill.w-90{width:90%}.ops-quota-fill.w-95{width:95%}.ops-quota-fill.w-100{width:100%}
+
+/* Smooth odometer-style value changes */
+.ops-number-roll{position:relative;display:inline-block;overflow:hidden;vertical-align:bottom;line-height:1.12;min-height:1.12em;isolation:isolate}
+.ops-number-roll.is-rolling{min-width:1ch}
+.ops-number-roll .ops-number-old,.ops-number-roll .ops-number-new{display:block;white-space:nowrap}
+.ops-number-roll.is-rolling .ops-number-old,.ops-number-roll.is-rolling .ops-number-new{position:absolute;inset:0 auto auto 0}
+.ops-number-roll.is-rolling .ops-number-old{animation:ops-roll-out .52s cubic-bezier(.2,.75,.25,1) both}
+.ops-number-roll.is-rolling .ops-number-new{animation:ops-roll-in .52s cubic-bezier(.2,.75,.25,1) both}
+@keyframes ops-roll-out{from{transform:translateY(0);opacity:1;filter:blur(0)}to{transform:translateY(105%);opacity:0;filter:blur(2px)}}
+@keyframes ops-roll-in{from{transform:translateY(-105%);opacity:0;filter:blur(2px)}to{transform:translateY(0);opacity:1;filter:blur(0)}}
+.ops-metric{animation:ops-card-in .45s cubic-bezier(.2,.75,.25,1) both}
+.ops-metric:nth-child(2){animation-delay:35ms}.ops-metric:nth-child(3){animation-delay:70ms}.ops-metric:nth-child(4){animation-delay:105ms}.ops-metric:nth-child(5){animation-delay:140ms}.ops-metric:nth-child(6){animation-delay:175ms}.ops-metric:nth-child(7){animation-delay:210ms}
+.ops-key-card{animation:ops-card-in .48s cubic-bezier(.2,.75,.25,1) both}
+.ops-key-card:nth-child(3n+2){animation-delay:45ms}.ops-key-card:nth-child(3n){animation-delay:90ms}
+.ops-event{animation:ops-event-in .3s ease-out both}
+@keyframes ops-card-in{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:translateY(0)}}
+@keyframes ops-event-in{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
+.ops-key-card,.ops-metric,.ops-event{transition:transform .22s ease,border-color .22s ease,background .22s ease,box-shadow .22s ease}
+.ops-key-card:hover{transform:translateY(-2px);border-color:#555}
+.ops-metric:hover{border-color:#444;transform:translateY(-2px)}
+@media(prefers-reduced-motion:reduce){.ops-number-roll.is-rolling .ops-number-old,.ops-number-roll.is-rolling .ops-number-new,.ops-metric,.ops-key-card,.ops-event,.ops-live-indicator{animation:none!important;transition:none!important}.ops-number-roll.is-rolling .ops-number-old{display:none}.ops-number-roll.is-rolling .ops-number-new{position:static}}
