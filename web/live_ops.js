@@ -6,12 +6,13 @@
   const pct = (remaining, limit) => Number.isFinite(Number(remaining)) && Number(limit) > 0
     ? Math.max(0, Math.min(100, Number(remaining) / Number(limit) * 100)) : null;
   let active = false, timer = null, lastData = null, loading = false;
+  let selectedRange = 90, selectedHistoryMetric = 'tokens';
   const nav = document.createElement('button');
   nav.type = 'button';
   nav.className = 'nav-item live-ops-nav';
   nav.innerHTML = '<span class="live-ops-nav-mark" aria-hidden="true"></span><span>live ops</span><span class="live-ops-live-dot" aria-hidden="true"></span>';
   async function getData() {
-    const response = await fetch('/dashboard/api/live-ops', { credentials: 'same-origin', cache: 'no-store' });
+    const response = await fetch('/dashboard/api/live-ops?days=' + selectedRange, { credentials: 'same-origin', cache: 'no-store' });
     if (response.status === 403 || response.status === 401) return null;
     if (!response.ok) throw new Error('Live telemetry is temporarily unavailable.');
     return response.json();
@@ -94,6 +95,86 @@
     track.append(fill); wrap.append(track);
     return wrap;
   }
+  function historyPanel(data) {
+    const history = data.usage_history || {};
+    const points = Array.isArray(history.points) ? history.points : [];
+    const metricKey = selectedHistoryMetric;
+    const label = metricKey === 'tokens' ? 'TOKENS USED' : 'REQUESTS';
+    const total = Number(history[metricKey] || 0);
+    const section = node('section', 'ops-history');
+    const head = node('div', 'ops-history-heading');
+    const title = node('div');
+    title.append(node('span', 'ops-history-eyebrow', 'USAGE OVER TIME'), node('h2', '', 'Usage history'),
+      node('p', '', 'Actual provider usage retained for 90 days.'));
+    const totalWrap = node('div', 'ops-history-total');
+    totalWrap.append(node('span', '', label + ' · ' + selectedRange + ' DAYS'), node('strong', '', fmt(total)));
+    head.append(title, totalWrap);
+    section.append(head);
+
+    const controls = node('div', 'ops-history-controls');
+    const ranges = [1, 7, 30, 90];
+    ranges.forEach((days) => {
+      const button = node('button', 'ops-range' + (selectedRange === days ? ' active' : ''), days === 1 ? '24H' : days + 'D');
+      button.type = 'button';
+      button.addEventListener('click', () => {
+        if (selectedRange === days) return;
+        selectedRange = days;
+        refresh();
+      });
+      controls.append(button);
+    });
+    const metricButton = node('button', 'ops-range ops-history-toggle', metricKey === 'tokens' ? 'SHOW REQUESTS' : 'SHOW TOKENS');
+    metricButton.type = 'button';
+    metricButton.addEventListener('click', () => {
+      selectedHistoryMetric = metricKey === 'tokens' ? 'requests' : 'tokens';
+      render(lastData || data);
+    });
+    controls.append(metricButton);
+    section.append(controls);
+
+    const chartWrap = node('div', 'ops-history-chart');
+    if (!points.length) {
+      chartWrap.append(node('div', 'ops-empty', 'No historical usage yet. New successful Groq responses will start filling this graph.'));
+    } else {
+      const ns = 'http://www.w3.org/2000/svg';
+      const svg = document.createElementNS(ns, 'svg');
+      svg.setAttribute('viewBox', '0 0 900 240');
+      svg.setAttribute('role', 'img');
+      svg.setAttribute('aria-label', label.toLowerCase() + ' over the last ' + selectedRange + ' days');
+      const values = points.map((point) => Math.max(0, Number(point[metricKey] || 0)));
+      const max = Math.max(1, ...values);
+      const left = 16, right = 884, top = 18, bottom = 194;
+      const coords = values.map((value, index) => ({
+        x: points.length === 1 ? (left + right) / 2 : left + (right - left) * index / (points.length - 1),
+        y: bottom - (value / max) * (bottom - top),
+      }));
+      [0, 1, 2, 3].forEach((i) => {
+        const y = top + (bottom - top) * i / 3;
+        const grid = document.createElementNS(ns, 'line');
+        grid.setAttribute('x1', left); grid.setAttribute('x2', right);
+        grid.setAttribute('y1', y); grid.setAttribute('y2', y);
+        grid.setAttribute('class', 'ops-chart-gridline'); svg.append(grid);
+      });
+      const linePath = coords.map((point, index) => (index ? 'L' : 'M') + point.x.toFixed(1) + ' ' + point.y.toFixed(1)).join(' ');
+      const area = document.createElementNS(ns, 'path');
+      area.setAttribute('d', linePath + ' L ' + right + ' ' + bottom + ' L ' + left + ' ' + bottom + ' Z');
+      area.setAttribute('class', 'ops-chart-area'); svg.append(area);
+      const line = document.createElementNS(ns, 'path');
+      line.setAttribute('d', linePath); line.setAttribute('class', 'ops-chart-line'); svg.append(line);
+      coords.forEach((point) => {
+        const dot = document.createElementNS(ns, 'circle');
+        dot.setAttribute('cx', point.x); dot.setAttribute('cy', point.y); dot.setAttribute('r', points.length > 40 ? '1.8' : '3');
+        dot.setAttribute('class', 'ops-chart-point'); svg.append(dot);
+      });
+      const labels = node('div', 'ops-history-axis');
+      const first = points[0] && points[0].at ? new Date(points[0].at * 1000) : null;
+      const last = points[points.length - 1] && points[points.length - 1].at ? new Date(points[points.length - 1].at * 1000) : null;
+      labels.append(node('span', '', first ? first.toLocaleDateString() : ''), node('span', '', 'Peak ' + fmt(max)), node('span', '', last ? last.toLocaleDateString() : ''));
+      chartWrap.append(svg, labels);
+    }
+    section.append(chartWrap);
+    return section;
+  }
   function render(data, previousData = null) {
     const host = $('#workspace-content');
     if (!host) return;
@@ -130,6 +211,7 @@
         : 'Coordinator pool status unavailable', previousData ? previousOrchestrationValue : null)
     );
     page.append(metrics);
+    page.append(historyPanel(data));
     const sectionHead = node('div', 'ops-section-head');
     sectionHead.append(node('div', '', 'ACCOUNT NETWORK'), node('span', 'ops-section-meta', pools.length + ' saved-key cards visible · refreshes every 3 seconds'));
     page.append(sectionHead);
