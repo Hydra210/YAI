@@ -1423,9 +1423,9 @@ IMAGE_CONVERT_INTENT = re.compile(r"\b(convert|turn|make|save|export)\b.{0,50}\b
 
 
 FILE_OUTPUT_INTENT = re.compile(
-    r"\\b(?:make|create|write|save|generate|export|put)\\b.{0,100}"
-    r"\\b(?:file|document|\\.txt|\\.md|\\.json|\\.csv|\\.yaml|\\.log)\\b"
-    r"|\\b(?:file|document)\\b.{0,80}\\b(?:with|containing|of|about)\\b",
+    r"\b(?:make|create|write|save|generate|export|put)\b.{0,100}"
+    r"\b(?:file|document|\.txt|\.md|\.json|\.csv|\.yaml|\.log)\b"
+    r"|\b(?:file|document)\b.{0,80}\b(?:with|containing|of|about)\b",
     re.I | re.S,
 )
 
@@ -1619,7 +1619,9 @@ async def chat(messages, tools, sctx, force: str | None = None) -> str:
             selected_names = []
             allowed_for_round = tool_runtime.available_names(tools[0]) if tools else set()
             for call in calls:
-                selected_steps, _ = tool_runtime.parse_request(call.function.arguments, allowed_for_round)
+                selected_steps, _ = tool_runtime.normalize_tool_call(
+                    call.function.name, call.function.arguments, allowed_for_round
+                )
                 if selected_steps:
                     selected_names.extend(step["tool"] for step in selected_steps)
                 else:
@@ -1670,7 +1672,9 @@ async def chat(messages, tools, sctx, force: str | None = None) -> str:
         executed_steps = 0
         allowed_for_round = tool_runtime.available_names(tools[0]) if tools else set()
         for call in calls:
-            steps, parse_error = tool_runtime.parse_request(call.function.arguments, allowed_for_round)
+            steps, parse_error = tool_runtime.normalize_tool_call(
+                call.function.name, call.function.arguments, allowed_for_round
+            )
             if parse_error:
                 result = parse_error
             else:
@@ -1692,7 +1696,7 @@ async def chat(messages, tools, sctx, force: str | None = None) -> str:
                             ("every search source failed", "couldn't open", "the person's web-search limit")
                         ):
                             research_succeeded = True
-                        if name == "create_text_file" and cached_result.startswith("created "):
+                        if name == "create_text_file" and cached_result.startswith(("created ", "saved ")):
                             file_created = True
                         log.info("native tool cache hit name=%s", name)
                         continue
@@ -1712,9 +1716,9 @@ async def chat(messages, tools, sctx, force: str | None = None) -> str:
                         ("every search source failed", "couldn't open", "the person's web-search limit")
                     ):
                         research_succeeded = True
-                    if name == "create_text_file" and result_text.startswith("created "):
+                    if name == "create_text_file" and result_text.startswith(("created ", "saved ")):
                         file_created = True
-                    if result_text.startswith(("created ", "attached to the reply")):
+                    if result_text.startswith(("created ", "saved ", "attached to the reply")):
                         outcome = "success"
                     elif result_text.startswith(("bad arguments:", "skill failed", "that took too long", "there is no skill")):
                         outcome = "failure"
