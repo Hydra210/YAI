@@ -35,6 +35,9 @@ def build_chat_messages(
     current = clean_line(str(user_text or ""), message_limit)
     current_content = f"{author}: {current}" if current else f"{author}:"
     if context:
-        current_content += "\n\n" + context
+        # Background from the bot's code belongs in the system prompt. Glued onto
+        # the message, it made Yuki answer a block of instructions, not a person.
+        head, marker, final_rules = system_prompt.partition("\n\nFINAL RULES")
+        messages[0]["content"] = f"{head}\n\n{context}{marker}{final_rules}"
     messages.append({"role": "user", "content": current_content})
     return messages
