@@ -11,3 +11,11 @@ def is_fourhow_message(author_id: int, author_is_bot: bool, configured_bot_id: i
     except (TypeError, ValueError):
         return False
     return bool(author_is_bot and expected_id > 0 and actual_id == expected_id)
+
+
+def is_fourhow_message_addressed(content: str, mentions_yuki: bool, replied_to_yuki: bool) -> bool:
+    """Only engage 4how when he explicitly addresses Yuki."""
+    import re
+
+    starts_with_yuki = bool(re.match(r"^\\s*yuki\\b", str(content or ""), re.IGNORECASE))
+    return bool(mentions_yuki or replied_to_yuki or starts_with_yuki)
