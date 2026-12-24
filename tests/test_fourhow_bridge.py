@@ -21,3 +21,22 @@ def test_configured_id_overrides_default():
 def test_missing_or_invalid_id_fails_closed():
     assert not is_fourhow_message(DEFAULT_FOURHOW_BOT_ID, True, 0)
     assert not is_fourhow_message(DEFAULT_FOURHOW_BOT_ID, True, "not-an-id")
+
+
+from fourhow_bridge import is_fourhow_message_addressed
+
+
+def test_4how_can_address_yuki_by_first_word():
+    assert is_fourhow_message_addressed("Yuki, look at this", False, False)
+    assert is_fourhow_message_addressed("  yuki are you there?", False, False)
+
+
+def test_4how_can_address_yuki_by_mention_or_reply():
+    assert is_fourhow_message_addressed("look at this", True, False)
+    assert is_fourhow_message_addressed("look at this", False, True)
+
+
+def test_unaddressed_4how_message_does_not_trigger_yuki():
+    assert not is_fourhow_message_addressed("hey everyone", False, False)
+    assert not is_fourhow_message_addressed("I was talking to someone about Yuki", False, False)
+    assert not is_fourhow_message_addressed("yukiko said hi", False, False)

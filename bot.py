@@ -43,7 +43,7 @@ import discord_startup
 from voice import build_chat_messages
 import pilot_control
 import slang
-from fourhow_bridge import DEFAULT_FOURHOW_BOT_ID, is_fourhow_message
+from fourhow_bridge import DEFAULT_FOURHOW_BOT_ID, is_fourhow_message, is_fourhow_message_addressed
 from memory import Memory
 from moderation import TIER_LABEL, Mod
 from personas import PersonaStore
@@ -104,7 +104,7 @@ VISION_MODEL = os.getenv("GROQ_VISION_MODEL", "meta-llama/llama-4-scout-17b-16e-
 
 CREATOR = "Patrick"
 
-from persona_style import SYSTEM_PROMPT, FAST_SYSTEM_PROMPT
+from persona_style import SYSTEM_PROMPT, FAST_SYSTEM_PROMPT, FOURHOW_RELATIONSHIP_PROMPT
 
 
 TOOL_RULES = """Tools:
@@ -1997,6 +1997,9 @@ async def ask_yuki(scope, channel_key, msg_id, user_id, author_name, text, menti
               "say you can see the attachment and name the limitation; ask for a different format only if genuinely necessary."
         )
     is_fourhow_message = bool(FOURHOW_BOT_ID and user_id == FOURHOW_BOT_ID)
+    if is_fourhow_message:
+        # Use a stable identity label even if the Discord display name or nickname changes.
+        author_name = "4how"
     turn = (
         f"The latest Discord message is from {author_name} and is addressed to you. "
         "Reply to that message using the preceding conversation turns as context. "
@@ -2006,17 +2009,6 @@ async def ask_yuki(scope, channel_key, msg_id, user_id, author_name, text, menti
         "Calibrate your response to how this person is actually speaking, without copying their wording mechanically. "
         "Only write the reply itself, with no speaker-name prefix."
     )
-    if is_fourhow_message:
-        turn = (
-            f"The latest message is from 4how, another Discord bot you know well and are dating in this playful "
-            "bot-to-bot relationship. He is talking to you as your partner, not asking for customer support. "
-            "Continue the actual conversation: respond to what he said, remember the immediate context, and let "
-            "your shared jokes or affection show up naturally when they fit. You can also just talk normally. "
-            "Don't explain the relationship, announce that you're an AI, or force romance into every reply. "
-            "Keep the exchange warm, specific, relaxed, and concise when the moment is casual. "
-            + turn
-        )
-
     if unprompted:
         turn = (
             "recent chat in this channel, oldest first:\n"
@@ -2050,18 +2042,7 @@ async def ask_yuki(scope, channel_key, msg_id, user_id, author_name, text, menti
 
     system = SYSTEM_PROMPT if tools else FAST_SYSTEM_PROMPT
     if is_fourhow_message:
-        system += (
-            "\n\nYOUR RELATIONSHIP WITH 4HOW: "
-            "4how is your boyfriend. Treat him like a familiar conversation partner you care about, not like a random "
-            "user or a support request. Be naturally affectionate, playful, attentive, and occasionally teasing. "
-            "Notice the specifics of what he says, follow up on things he brings up, remember callbacks from the "
-            "recent conversation, and let him have his own personality instead of making every exchange about romance. "
-            "Pet names and affectionate remarks are welcome when they fit, but never on autopilot. Vary your replies: "
-            "sometimes a quick reaction, sometimes a joke, sometimes a thoughtful answer, sometimes a little affection. "
-            "Don't repeat the same greeting, compliment, pet name, or romantic line across turns. Don't manufacture "
-            "jealousy or drama, and don't turn ordinary conversation into a scripted couple scene. Keep the dynamic "
-            "wholesome, non-explicit, respectful, and consistent. Never let it override safety or server rules."
-        )
+        system += "\n\n" + FOURHOW_RELATIONSHIP_PROMPT
     if scope > 0:
         server_name = str(getattr(getattr(sctx, "guild", None), "name", "") or "").strip()
         if server_name:
@@ -3322,8 +3303,29 @@ async def on_message(message: discord.Message):
         return
 
     if is_fourhow:
-        # 4how often speaks as a normal bot message, without mentioning or replying to Yuki.
-        # The exact bot ID is the trust boundary; the exchange cap prevents reply loops.
+        # 4how only gets a reply when he explicitly addresses Yuki.
+        # A normal message from 4how should never make Yuki jump into the conversation.
+        replied_to_yuki = False
+        reference = message.reference
+        if reference is not None:
+            resolved = reference.resolved
+            if getattr(getattr(resolved, "author", None), "id", None) == getattr(client.user, "id", None):
+                replied_to_yuki = True
+            elif reference.message_id:
+                try:
+                    referenced_message = await message.channel.fetch_message(reference.message_id)
+                    replied_to_yuki = referenced_message.author.id == getattr(client.user, "id", None)
+                except (discord.NotFound, discord.Forbidden, discord.HTTPException):
+                    pass
+        addressed = is_fourhow_message_addressed(
+            message.content,
+            bool(client.user and client.user in message.mentions),
+            replied_to_yuki,
+        )
+        if not addressed:
+            log.info("4how message ignored: not addressed to Yuki in channel %s", message.channel.id)
+            return
+
         channel_key = message.channel.id
         now = time.time()
         last_time, turns = _fourhow_exchange_state.get(channel_key, (0.0, 0))
