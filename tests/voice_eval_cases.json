@@ -156,5 +156,35 @@
       }
     ],
     "prompt": "that's probably why the launcher can't find it"
+  },
+  {
+    "name": "informal_shorthand",
+    "category": "casual register",
+    "history": [
+      {
+        "role": "user",
+        "content": "yo can you look at this real quick"
+      },
+      {
+        "role": "assistant",
+        "content": "yeah send it over"
+      }
+    ],
+    "prompt": "do you think you can fix it rn or should i just redo the whole thing"
+  },
+  {
+    "name": "shorthand_not_forced",
+    "category": "register judgment",
+    "history": [
+      {
+        "role": "user",
+        "content": "im kinda stressed about this appointment tomorrow"
+      },
+      {
+        "role": "assistant",
+        "content": "yeah, waiting on something important can be a lot."
+      }
+    ],
+    "prompt": "can you explain what i should expect without making it sound scary"
   }
 ]
