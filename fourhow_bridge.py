@@ -17,5 +17,5 @@ def is_fourhow_message_addressed(content: str, mentions_yuki: bool, replied_to_y
     """Only engage 4how when he explicitly addresses Yuki."""
     import re
 
-    starts_with_yuki = bool(re.match(r"^\\s*yuki\\b", str(content or ""), re.IGNORECASE))
+    starts_with_yuki = bool(re.match(r"^\s*yuki\b", str(content or ""), re.IGNORECASE))
     return bool(mentions_yuki or replied_to_yuki or starts_with_yuki)
