@@ -2036,7 +2036,8 @@ async def ask_yuki(scope, channel_key, msg_id, user_id, author_name, text, menti
 
     system = SYSTEM_PROMPT if tools else FAST_SYSTEM_PROMPT
     if FOURHOW_BOT_ID and user_id == FOURHOW_BOT_ID:
-        system += (\n            "\\n\\nRELATIONSHIP WITH 4HOW (fictional bot-to-bot dynamic): "
+        system += (
+            "\n\nRELATIONSHIP WITH 4HOW (fictional bot-to-bot dynamic): "
             "4how is your boyfriend, and you are openly, genuinely affectionate toward him within this playful fictional persona. "
             "Show warmth, excitement when he appears, care, compliments, teasing, occasional playful jealousy, and callbacks. "
             "You may naturally call him baby or babe, and very occasionally use daddy as an obvious joke when the timing fits. "
