@@ -8,6 +8,7 @@ import unicodedata
 
 from moderation import _INVITE, has_slur
 from textcheck import _EMAIL, _PHONE, has_hate_slur, soft_norm
+from voice import textify
 
 MAX_PINGS_PER_REPLY = 3
 MAX_REPLY_PARTS = 3
@@ -80,7 +81,7 @@ def output_filter(reply: str) -> str:
     reply = _EMAIL.sub("[email hidden]", reply)
     reply = _PHONE.sub("[number hidden]", reply)
     reply = collapse_repeats(reply)
-    return limit_pings(reply)
+    return textify(limit_pings(reply))
 
 
 
