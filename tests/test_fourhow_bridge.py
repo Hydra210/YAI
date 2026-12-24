@@ -31,9 +31,12 @@ def test_4how_can_address_yuki_by_first_word():
     assert is_fourhow_message_addressed("  yuki are you there?", False, False)
 
 
-def test_4how_can_address_yuki_by_mention_or_reply():
+def test_4how_can_address_yuki_by_ping():
     assert is_fourhow_message_addressed("look at this", True, False)
-    assert is_fourhow_message_addressed("look at this", False, True)
+
+
+def test_reply_without_a_ping_does_not_trigger_yuki():
+    assert not is_fourhow_message_addressed("look at this", False, True)
 
 
 def test_unaddressed_4how_message_does_not_trigger_yuki():
