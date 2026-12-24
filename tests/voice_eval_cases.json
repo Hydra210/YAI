@@ -186,5 +186,35 @@
       }
     ],
     "prompt": "can you explain what i should expect without making it sound scary"
+  },
+  {
+    "name": "no_vibe_filler",
+    "category": "natural language restraint",
+    "history": [
+      {
+        "role": "user",
+        "content": "i finally got the database migration working after fighting it all afternoon"
+      },
+      {
+        "role": "assistant",
+        "content": "nice, what was the thing that kept breaking it?"
+      }
+    ],
+    "prompt": "the connection string had the wrong host. one character was wrong."
+  },
+  {
+    "name": "specific_reaction_not_slang",
+    "category": "specific reaction",
+    "history": [
+      {
+        "role": "user",
+        "content": "i replaced the whole home page and now it loads way faster"
+      },
+      {
+        "role": "assistant",
+        "content": "what was slowing it down before?"
+      }
+    ],
+    "prompt": "three giant images were loading before anything else"
   }
 ]
