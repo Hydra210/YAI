@@ -43,7 +43,7 @@ import discord_startup
 from voice import build_chat_messages
 import pilot_control
 import slang
-from fourhow_bridge import DEFAULT_FOURHOW_BOT_ID, is_fourhow_message
+from fourhow_bridge import DEFAULT_FOURHOW_BOT_ID, is_fourhow_message, is_fourhow_message_addressed
 from memory import Memory
 from moderation import TIER_LABEL, Mod
 from personas import PersonaStore
@@ -3303,8 +3303,29 @@ async def on_message(message: discord.Message):
         return
 
     if is_fourhow:
-        # 4how often speaks as a normal bot message, without mentioning or replying to Yuki.
-        # The exact bot ID is the trust boundary; the exchange cap prevents reply loops.
+        # 4how only gets a reply when he explicitly addresses Yuki.
+        # A normal message from 4how should never make Yuki jump into the conversation.
+        replied_to_yuki = False
+        reference = message.reference
+        if reference is not None:
+            resolved = reference.resolved
+            if getattr(getattr(resolved, "author", None), "id", None) == getattr(client.user, "id", None):
+                replied_to_yuki = True
+            elif reference.message_id:
+                try:
+                    referenced_message = await message.channel.fetch_message(reference.message_id)
+                    replied_to_yuki = referenced_message.author.id == getattr(client.user, "id", None)
+                except (discord.NotFound, discord.Forbidden, discord.HTTPException):
+                    pass
+        addressed = is_fourhow_message_addressed(
+            message.content,
+            bool(client.user and client.user in message.mentions),
+            replied_to_yuki,
+        )
+        if not addressed:
+            log.info("4how message ignored: not addressed to Yuki in channel %s", message.channel.id)
+            return
+
         channel_key = message.channel.id
         now = time.time()
         last_time, turns = _fourhow_exchange_state.get(channel_key, (0.0, 0))
