@@ -3351,7 +3351,7 @@ async def on_message(message: discord.Message):
             except Exception:
                 log.exception("rule check failed")
         return
-    if diagnostics.service_outage()["down"] and (message.guild is None or should_respond(message)):
+    if diagnostics.service_outage()["down"] and (message.guild is None or should_respond(message) or is_fourhow):
         with contextlib.suppress(Exception):
             await message.reply(MAINTENANCE_NOTICE, mention_author=False,
                                 allowed_mentions=discord.AllowedMentions.none())
