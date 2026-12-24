@@ -43,6 +43,7 @@ import discord_startup
 from voice import build_chat_messages
 import pilot_control
 import slang
+from fourhow_bridge import DEFAULT_FOURHOW_BOT_ID, is_fourhow_message
 from memory import Memory
 from moderation import TIER_LABEL, Mod
 from personas import PersonaStore
@@ -64,7 +65,9 @@ CONTEXT_STALE_AFTER_SECONDS = int(os.getenv("CONTEXT_STALE_AFTER_SECONDS", "1800
 MAX_PEOPLE = 5
 MEMORY_CHARS = 3500
 OWNER_ID = int(os.getenv("OWNER_ID", "0") or 0)
-FOURHOW_BOT_ID = int(os.getenv("FOURHOW_BOT_ID", "0") or 0)
+FOURHOW_BOT_ID = int(os.getenv("FOURHOW_BOT_ID", str(DEFAULT_FOURHOW_BOT_ID)) or DEFAULT_FOURHOW_BOT_ID)
+if FOURHOW_BOT_ID <= 0:
+    FOURHOW_BOT_ID = DEFAULT_FOURHOW_BOT_ID
 FOURHOW_MAX_TURNS = max(1, int(os.getenv("FOURHOW_MAX_TURNS", "3")))
 CORRUPTED_PASSWORD = os.getenv("CORRUPTED_YUKI_PASSWORD", "")
 corrupted_enabled = False
@@ -3290,6 +3293,7 @@ async def on_ready():
     diagnostics.record_startup_ready()
     log.info("reactions: chance %.2f, cooldown %ss, %s", REACT_CHANCE, REACT_COOLDOWN, "model picks the emoji" if REACT_USE_AI else "keyword rules")
     log.info("logged in as %s (yuki is awake. barely.) using model %s, version %s", client.user, MODEL, about.VERSION)
+    log.info("4how bridge configured for bot ID %s (max %d inbound messages per %ds)", FOURHOW_BOT_ID, FOURHOW_MAX_TURNS, FOURHOW_EXCHANGE_WINDOW)
 
 
 @client.event
@@ -3313,32 +3317,24 @@ async def on_typing(channel, user, when):
 
 @client.event
 async def on_message(message: discord.Message):
-    is_fourhow = bool(FOURHOW_BOT_ID and message.author.bot and message.author.id == FOURHOW_BOT_ID)
+    is_fourhow = is_fourhow_message(message.author.id, message.author.bot, FOURHOW_BOT_ID)
     if message.author.bot and not is_fourhow:
         return
 
-    fourhow_directed = False
     if is_fourhow:
-        # Only engage with the allowlisted bot when it mentions Yuki or replies to Yuki.
-        fourhow_directed = bool(client.user and client.user in message.mentions)
-        if not fourhow_directed and message.reference and message.reference.message_id:
-            referenced = message.reference.resolved
-            if referenced is None:
-                try:
-                    referenced = await message.channel.fetch_message(message.reference.message_id)
-                except (discord.NotFound, discord.Forbidden, discord.HTTPException):
-                    referenced = None
-            fourhow_directed = bool(getattr(getattr(referenced, "author", None), "id", None) == getattr(client.user, "id", None))
-        if not fourhow_directed:
-            return
+        # 4how often speaks as a normal bot message, without mentioning or replying to Yuki.
+        # The exact bot ID is the trust boundary; the exchange cap prevents reply loops.
         channel_key = message.channel.id
         now = time.time()
         last_time, turns = _fourhow_exchange_state.get(channel_key, (0.0, 0))
         if now - last_time > FOURHOW_EXCHANGE_WINDOW:
             turns = 0
         if turns >= FOURHOW_MAX_TURNS:
+            log.info("4how message ignored: exchange cap reached in channel %s", channel_key)
             return
-        _fourhow_exchange_state[channel_key] = (now, turns + 1)
+        turns += 1
+        _fourhow_exchange_state[channel_key] = (now, turns)
+        log.info("4how message accepted in channel %s (exchange message %d/%d)", channel_key, turns, FOURHOW_MAX_TURNS)
     elif not message.author.bot:
         # A human message starts a fresh bot-to-bot exchange window.
         _fourhow_exchange_state.pop(message.channel.id, None)
@@ -3403,7 +3399,7 @@ async def on_message(message: discord.Message):
             return
     except Exception:
         log.exception("slang answer check failed")
-    if should_respond(message) or fourhow_directed:
+    if should_respond(message) or is_fourhow:
         mark_talked()
         spawn(handle_reply(message))
     else:
