@@ -62,3 +62,11 @@ def test_informal_voice_prefers_u_without_forcing_it_everywhere():
         assert 'use "u" instead of "you"' in lowered or 'prefer "u" over "you"' in lowered
         assert "don't force" in lowered or "do not force" in lowered
         assert "standard spelling" in lowered
+
+ 
+def test_voice_avoids_vibe_filler_and_recycled_slang():
+    for prompt in (SYSTEM_PROMPT, FAST_SYSTEM_PROMPT):
+        lowered = prompt.lower()
+        assert 'never use "vibe"' in lowered
+        assert "catchphrase" in lowered
+        assert "specific" in lowered
