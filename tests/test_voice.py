@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 
+from persona_style import FAST_SYSTEM_PROMPT, SYSTEM_PROMPT
 from voice import build_chat_messages
 
 
@@ -53,3 +54,11 @@ def test_eval_cases_cover_varied_multi_turn_voice_situations():
     assert {"casual reaction", "handling correction", "technical explanation", "serious conversation"} <= categories
     assert all(case["history"] and case["prompt"] for case in cases)
     assert all(any(turn["role"] == "assistant" for turn in case["history"]) for case in cases)
+
+
+def test_informal_voice_prefers_u_without_forcing_it_everywhere():
+    for prompt in (SYSTEM_PROMPT, FAST_SYSTEM_PROMPT):
+        lowered = prompt.lower()
+        assert 'use "u" instead of "you"' in lowered or 'prefer "u" over "you"' in lowered
+        assert "don't force" in lowered or "do not force" in lowered
+        assert "standard spelling" in lowered
