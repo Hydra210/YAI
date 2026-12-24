@@ -2042,7 +2042,7 @@ async def ask_yuki(scope, channel_key, msg_id, user_id, author_name, text, menti
 
     system = SYSTEM_PROMPT if tools else FAST_SYSTEM_PROMPT
     if is_fourhow_message:
-        system += "\\n\\n" + FOURHOW_RELATIONSHIP_PROMPT
+        system += "\n\n" + FOURHOW_RELATIONSHIP_PROMPT
     if scope > 0:
         server_name = str(getattr(getattr(sctx, "guild", None), "name", "") or "").strip()
         if server_name:
