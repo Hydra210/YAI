@@ -1,5 +1,7 @@
 """Small, testable routing helpers for Yuki's private 4how bridge."""
 
+import image_sources  # noqa: F401 - plugs in reply and link images; bot.py imports this file after skills
+
 DEFAULT_FOURHOW_BOT_ID = 1452297031052955708
 
 
