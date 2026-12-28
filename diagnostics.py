@@ -19,6 +19,7 @@ _task_errors = collections.Counter()
 _external_errors = collections.Counter()
 _startup = {"attempts": 0, "failures": 0, "state": "not_started", "last_failure": None, "next_retry_at": None}
 _outage = {"down": False, "consecutive_reply_failures": 0, "reason": None, "changed_at": None}
+_discord_edge_blocked_until = 0.0
 
 
 def _now():
@@ -99,6 +100,16 @@ def record_discord_error(route, exc, elapsed_ms):
         "exception": type(exc).__name__,
         "elapsed_ms": round(float(elapsed_ms), 1),
     }
+    if status == 429 and "cloudflare" in (event["server"] or "").lower() and event["body_kind"] == "html":
+        try:
+            cooldown = float(retry_after) if retry_after is not None else 60.0
+        except (TypeError, ValueError):
+            cooldown = 60.0
+        cooldown = min(86400.0, max(1.0, cooldown))
+        global _discord_edge_blocked_until
+        _discord_edge_blocked_until = max(_discord_edge_blocked_until, now + cooldown)
+        event["edge_cooldown_seconds"] = round(cooldown, 1)
+        log.error("Discord requests paused for %.0f seconds after a Cloudflare HTML 429", cooldown)
     _events.append(event)
     _status_counts[str(status or "unknown")] += 1
     _route_counts[name] += 1
@@ -229,6 +240,11 @@ def service_outage():
     return dict(_outage)
 
 
+def discord_request_cooldown():
+    """Seconds remaining in a Cloudflare edge-rate-limit cooldown."""
+    return max(0.0, _discord_edge_blocked_until - _now())
+
+
 def snapshot():
     now = _now()
     _prune(now)
@@ -252,6 +268,7 @@ def snapshot():
         "gateway": dict(_gateway),
         "discord_startup": dict(_startup),
         "service_outage": dict(_outage),
+        "discord_edge_cooldown_seconds": round(discord_request_cooldown(), 1),
         "background_task_errors": dict(_task_errors),
         "upstream_errors": dict(_external_errors),
         "recent_events": list(_events)[-30:],
