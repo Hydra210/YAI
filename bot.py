@@ -821,6 +821,25 @@ class PilotAwareCommandTree(app_commands.CommandTree):
         log.error("application command failed: %s", type(error).__name__, exc_info=error)
 
 
+_discord_request_gate = asyncio.Lock()
+_discord_next_request_at = 0.0
+
+
+async def wait_for_discord_request_slot():
+    """Serialize request starts and honor Cloudflare's edge Retry-After."""
+    global _discord_next_request_at
+    async with _discord_request_gate:
+        while True:
+            cooldown = diagnostics.discord_request_cooldown()
+            spacing = _discord_next_request_at - time.monotonic()
+            delay = max(cooldown, spacing)
+            if delay <= 0:
+                break
+            await asyncio.sleep(min(delay, 60.0))
+        # A conservative process-wide ceiling prevents cross-guild bursts.
+        _discord_next_request_at = time.monotonic() + 0.5
+
+
 class YukiClient(discord.Client):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
@@ -828,6 +847,7 @@ class YukiClient(discord.Client):
         original_request = self.http.request
 
         async def traced_request(route, *args, **request_kwargs):
+            await wait_for_discord_request_slot()
             started = time.monotonic()
             try:
                 result = await original_request(route, *args, **request_kwargs)
@@ -3298,6 +3318,9 @@ async def on_typing(channel, user, when):
 
 @client.event
 async def on_message(message: discord.Message):
+    if diagnostics.discord_request_cooldown() > 0:
+        log.debug("message skipped while Discord Cloudflare cooldown is active")
+        return
     is_fourhow = is_fourhow_message(message.author.id, message.author.bot, FOURHOW_BOT_ID)
     if message.author.bot and not is_fourhow:
         return
