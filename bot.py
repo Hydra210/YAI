@@ -1331,16 +1331,18 @@ async def presence_loop():
     while not client.is_closed():
         try:
             outage = diagnostics.service_outage()
-            if outage["down"]:
-                want = (True, "down for maintenance")
+            edge_cooldown = diagnostics.discord_request_cooldown()
+            if outage["down"] or edge_cooldown > 0:
+                want = (True, "Under maintenance")
                 if want != presence["state"]:
                     await client.change_presence(
                         status=discord.Status.dnd,
-                        activity=discord.CustomActivity(name="down for maintenance"),
+                        activity=discord.CustomActivity(name="Under maintenance"),
                     )
                     presence["state"] = want
                     presence["applied_at"] = time.time()
-                    log.critical("presence -> DND | down for maintenance")
+                    reason = outage.get("reason") or ("Discord is rate-limiting Yuki" if edge_cooldown > 0 else "reply system unavailable")
+                    log.critical("presence -> DND | Under maintenance | %s", reason)
                 await asyncio.sleep(15)
                 continue
             now = time.time()
@@ -1375,9 +1377,9 @@ async def enter_maintenance(reason: str):
         with contextlib.suppress(Exception):
             await client.change_presence(
                 status=discord.Status.dnd,
-                activity=discord.CustomActivity(name="down for maintenance"),
+                activity=discord.CustomActivity(name="Under maintenance"),
             )
-    presence["state"] = (True, "down for maintenance")
+    presence["state"] = (True, "Under maintenance")
     presence["applied_at"] = time.time()
 
 
