@@ -1,3 +1,4 @@
+import logging
 from types import SimpleNamespace
 
 import aiohttp
@@ -85,7 +86,7 @@ async def test_gateway_presence_is_attempted_once_during_edge_cooldown(monkeypat
 
     client = Client()
     diagnostics = Diagnostics()
-    await discord_startup.run(client, "test-token", diagnostics, __import__("logging").getLogger("test"))
+    await discord_startup.run(client, "test-token", diagnostics, logging.getLogger("test"))
 
     assert presence_calls == [("test-token", 12.0)]
     assert client.calls == 2
