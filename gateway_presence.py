@@ -6,6 +6,7 @@ import logging
 import platform
 import random
 import time
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from dataclasses import dataclass
 from typing import Optional
 
@@ -40,9 +41,24 @@ class _GatewaySession:
 
     def websocket_url(self) -> str:
         base = self.resume_url if self.can_resume else _GATEWAY_URL
-        if "?" in base:
-            return base + ("&" if not base.endswith(("?", "&")) else "") + "v=10&encoding=json"
-        return base + "?v=10&encoding=json"
+        parsed = urlsplit(base)
+        query = dict(parse_qsl(parsed.query, keep_blank_values=True))
+        query.setdefault("v", "10")
+        query.setdefault("encoding", "json")
+        return urlunsplit((parsed.scheme, parsed.netloc, parsed.path, urlencode(query), parsed.fragment))
+
+
+def _resume_payload(token: str, state: _GatewaySession) -> dict:
+    if not state.can_resume:
+        raise ValueError("A READY session with a sequence is required to resume")
+    return {
+        "op": 6,
+        "d": {
+            "token": token,
+            "session_id": state.session_id,
+            "seq": state.sequence,
+        },
+    }
 
 
 def presence_payload(diagnostics) -> dict:
@@ -166,14 +182,7 @@ async def _run_gateway_connection(session: aiohttp.ClientSession, token: str,
         tasks = {reader, heartbeats, expiry}
         try:
             if state.can_resume:
-                await ws.send_json({
-                    "op": 6,
-                    "d": {
-                        "token": token,
-                        "session_id": state.session_id,
-                        "seq": state.sequence,
-                    },
-                })
+                await ws.send_json(_resume_payload(token, state))
                 logger.info(
                     "Temporary Gateway Resume sent; preserving Yuki's online-only presence"
                 )
