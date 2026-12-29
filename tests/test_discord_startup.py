@@ -1,5 +1,7 @@
+import logging
 from types import SimpleNamespace
 
+import aiohttp
 import pytest
 
 import discord_startup
@@ -41,3 +43,51 @@ def test_json_auth_rejection_is_not_treated_as_transient(status):
 def test_cloudflare_html_403_is_treated_as_transient_edge_restriction():
     exc = make_error(403, {"Content-Type": "text/html"}, "<html>Cloudflare access denied</html>")
     assert not discord_startup.is_permanent_auth_failure(exc)
+
+
+
+@pytest.mark.asyncio
+async def test_gateway_presence_is_attempted_once_during_edge_cooldown(monkeypatch):
+    class Diagnostics:
+        attempts = 0
+        failures = 0
+        stopped = False
+
+        def record_startup_attempt(self):
+            self.attempts += 1
+
+        def record_startup_failure(self, *args, **kwargs):
+            self.failures += 1
+
+        def record_startup_stopped(self):
+            self.stopped = True
+
+        def discord_request_cooldown(self):
+            return 12.0
+
+    class Client:
+        calls = 0
+
+        async def start(self, token):
+            self.calls += 1
+            if self.calls == 1:
+                raise aiohttp.ClientConnectionError("simulated REST connection failure")
+
+    presence_calls = []
+
+    async def fake_hold_online(token, duration, logger):
+        presence_calls.append((token, duration))
+
+    async def no_sleep(_duration):
+        return None
+
+    monkeypatch.setattr(discord_startup.gateway_presence, "hold_online", fake_hold_online)
+    monkeypatch.setattr(discord_startup.asyncio, "sleep", no_sleep)
+
+    client = Client()
+    diagnostics = Diagnostics()
+    await discord_startup.run(client, "test-token", diagnostics, logging.getLogger("test"))
+
+    assert presence_calls == [("test-token", 12.0)]
+    assert client.calls == 2
+    assert diagnostics.stopped
