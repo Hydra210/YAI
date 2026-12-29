@@ -128,7 +128,7 @@ async def run(client, token: str, diagnostics, logger: logging.Logger):
             # One isolated Identify per process/cooldown episode at most. If the
             # Gateway is unavailable, still honor the full REST retry delay.
             await gateway_presence.hold_online(
-                token, min(delay, edge_cooldown), logger
+                token, min(delay, edge_cooldown), logger, diagnostics
             )
             delay = max(0.0, delay - (time.monotonic() - wait_started))
         if delay > 0:

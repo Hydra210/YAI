@@ -19,6 +19,19 @@ class _GatewayEnded(Exception):
     pass
 
 
+def presence_payload(diagnostics) -> dict:
+    """Mirror bot.py's automatic maintenance presence for Gateway-only mode."""
+    outage = diagnostics.service_outage()
+    edge_cooldown = diagnostics.discord_request_cooldown()
+    maintenance = bool(outage.get("down")) or edge_cooldown > 0
+    return {
+        "status": "dnd" if maintenance else "online",
+        "since": None,
+        "activities": [{"name": "Under maintenance", "type": 0}] if maintenance else [],
+        "afk": False,
+    }
+
+
 async def _read_gateway(ws: aiohttp.ClientWebSocketResponse, ack: asyncio.Event,
                         logger: logging.Logger) -> None:
     async for message in ws:
@@ -57,7 +70,7 @@ async def _heartbeat(ws: aiohttp.ClientWebSocketResponse, ack: asyncio.Event,
         await ws.send_json({"op": 1, "d": None})
 
 
-async def hold_online(token: str, duration: float, logger: logging.Logger) -> None:
+async def hold_online(token: str, duration: float, logger: logging.Logger, diagnostics) -> None:
     """Try one Gateway-only session and keep it alive for at most duration seconds.
 
     A single Identify is sent per invocation. Any disconnect ends this attempt;
@@ -103,15 +116,10 @@ async def hold_online(token: str, duration: float, logger: logging.Logger) -> No
                             "browser": "discord.py",
                             "device": "discord.py",
                         },
-                        "presence": {
-                            "status": "online",
-                            "since": None,
-                            "activities": [],
-                            "afk": False,
-                        },
+                        "presence": presence_payload(diagnostics),
                     },
                 })
-                logger.info("Temporary Gateway Identify sent; normal bot features remain paused pending READY")
+                logger.info("Temporary Gateway Identify sent with automatic maintenance presence; normal bot features remain paused pending READY")
                 done, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
                 for task in done:
                     if task is not expiry:
