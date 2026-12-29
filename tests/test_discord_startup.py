@@ -75,8 +75,8 @@ async def test_gateway_presence_is_attempted_once_during_edge_cooldown(monkeypat
 
     presence_calls = []
 
-    async def fake_hold_online(token, duration, logger):
-        presence_calls.append((token, duration))
+    async def fake_hold_online(token, duration, logger, diagnostics):
+        presence_calls.append((token, duration, diagnostics))
 
     async def no_sleep(_duration):
         return None
@@ -88,6 +88,37 @@ async def test_gateway_presence_is_attempted_once_during_edge_cooldown(monkeypat
     diagnostics = Diagnostics()
     await discord_startup.run(client, "test-token", diagnostics, logging.getLogger("test"))
 
-    assert presence_calls == [("test-token", 12.0)]
+    assert presence_calls == [("test-token", 12.0, diagnostics)]
     assert client.calls == 2
     assert diagnostics.stopped
+
+
+
+def test_gateway_presence_mirrors_automatic_maintenance_dnd():
+    class Diagnostics:
+        def service_outage(self):
+            return {"down": False, "reason": None}
+
+        def discord_request_cooldown(self):
+            return 120.0
+
+    payload = discord_startup.gateway_presence.presence_payload(Diagnostics())
+    assert payload == {
+        "status": "dnd",
+        "since": None,
+        "activities": [{"name": "Under maintenance", "type": 0}],
+        "afk": False,
+    }
+
+
+def test_gateway_presence_uses_dnd_for_reply_service_outage_without_edge_cooldown():
+    class Diagnostics:
+        def service_outage(self):
+            return {"down": True, "reason": "reply provider unavailable"}
+
+        def discord_request_cooldown(self):
+            return 0.0
+
+    payload = discord_startup.gateway_presence.presence_payload(Diagnostics())
+    assert payload["status"] == "dnd"
+    assert payload["activities"] == [{"name": "Under maintenance", "type": 0}]
