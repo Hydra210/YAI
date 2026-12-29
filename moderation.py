@@ -940,6 +940,8 @@ class Mod:
                 continue
             now = time.time()
             for g in list(self.client.guilds):
+                if callable(cooldown) and cooldown() > 0:
+                    break
                 try:
                     if g.id in self._roles_dirty or now >= self._next_roles.get(g.id, 0):
                         await self.refresh_roles(g)
