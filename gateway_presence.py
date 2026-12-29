@@ -67,6 +67,7 @@ async def hold_online(token: str, duration: float, logger: logging.Logger) -> No
     duration = max(0.0, float(duration))
     if duration <= 0:
         return
+    deadline = time.monotonic() + duration
 
     timeout = aiohttp.ClientTimeout(total=None, connect=_CONNECT_TIMEOUT)
     started = time.monotonic()
@@ -89,7 +90,10 @@ async def hold_online(token: str, duration: float, logger: logging.Logger) -> No
                 ack.set()  # No heartbeat is outstanding before the first interval.
                 reader = asyncio.create_task(_read_gateway(ws, ack, logger), name="yuki-gateway-presence-reader")
                 heartbeats = asyncio.create_task(_heartbeat(ws, ack, interval_ms), name="yuki-gateway-presence-heartbeat")
-                expiry = asyncio.create_task(asyncio.sleep(duration), name="yuki-gateway-presence-expiry")
+                expiry = asyncio.create_task(
+                    asyncio.sleep(max(0.0, deadline - time.monotonic())),
+                    name="yuki-gateway-presence-expiry",
+                )
                 tasks = {reader, heartbeats, expiry}
                 await ws.send_json({
                     "op": 2,
