@@ -55,6 +55,8 @@ log = logging.getLogger("yuki")
 DISCORD_TOKEN = os.environ["DISCORD_TOKEN"]
 MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
 PORT = int(os.getenv("PORT", "10000"))
+# Canonical public base URL for this Discord bot service (no trailing slash).
+YUKI_SERVICE_URL = os.getenv("YUKI_SERVICE_URL", "").strip().rstrip("/")
 
 RETENTION_DAYS = int(os.getenv("MEMORY_RETENTION_DAYS", "90"))
 LEARN_INTERVAL = int(os.getenv("LEARN_INTERVAL_SECONDS", "180"))
@@ -808,17 +810,32 @@ class PilotAwareCommandTree(app_commands.CommandTree):
         if pilot_control.is_active():
             pilot_control.notify_interaction(interaction)
             return False
+        cooldown = diagnostics.discord_request_cooldown()
+        if cooldown > 0:
+            command = getattr(interaction.command, "qualified_name", "unknown")
+            log.warning(
+                "skipping application command %s during Discord REST cooldown (%.0fs remaining)",
+                command, cooldown,
+            )
+            # Do not call defer/send_message here: those use Discord's webhook
+            # REST endpoint too and would extend an active Cloudflare 1015 block.
+            return False
         return True
 
     async def on_error(self, interaction: discord.Interaction, error: Exception) -> None:
         if pilot_control.is_active():
             return
-        diagnostics.record_external(
-            "application-command", getattr(error, "status", 0),
-            getattr(interaction.command, "qualified_name", "unknown"),
-            body_kind=type(error).__name__,
-        )
-        log.error("application command failed: %s", type(error).__name__, exc_info=error)
+        original = diagnostics.unwrap_exception(error)
+        command = getattr(interaction.command, "qualified_name", "unknown")
+        if isinstance(original, discord.HTTPException) or getattr(original, "status", None) is not None:
+            if not getattr(original, "_yuki_rest_recorded", False):
+                diagnostics.record_discord_error(f"/interactions/{command}", original, 0.0)
+        else:
+            diagnostics.record_external(
+                "application-command", getattr(original, "status", 0),
+                command, body_kind=type(original).__name__,
+            )
+        log.error("application command failed: %s", type(original).__name__, exc_info=error)
 
 
 _discord_request_gate = asyncio.Lock()
@@ -844,6 +861,7 @@ class YukiClient(discord.Client):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         self.tree = PilotAwareCommandTree(self)
+        self.discord_request_cooldown = diagnostics.discord_request_cooldown
         original_request = self.http.request
 
         async def traced_request(route, *args, **request_kwargs):
@@ -852,6 +870,10 @@ class YukiClient(discord.Client):
             try:
                 result = await original_request(route, *args, **request_kwargs)
             except discord.HTTPException as exc:
+                try:
+                    exc._yuki_rest_recorded = True
+                except Exception:
+                    pass
                 diagnostics.record_discord_error(route, exc, (time.monotonic() - started) * 1000)
                 raise
             except Exception as exc:
@@ -868,11 +890,14 @@ class YukiClient(discord.Client):
         self.http.request = traced_request
 
     async def setup_hook(self):
+        if getattr(self, "_yuki_setup_complete", False):
+            return
         await self.tree.sync()
         self.learn_task = diagnostics.watch_task(asyncio.create_task(learner()), label="learner")
         self.mod_task = diagnostics.watch_task(asyncio.create_task(mod.loop()), label="moderation_loop")
         self.presence_task = diagnostics.watch_task(asyncio.create_task(presence_loop()), label="presence_loop")
         self.outage_recovery_task = diagnostics.watch_task(asyncio.create_task(outage_recovery_loop()), label="outage_recovery")
+        self._yuki_setup_complete = True
 
 
 intents = discord.Intents.default()
@@ -2720,6 +2745,8 @@ async def log_message(message: discord.Message):
 async def _reply(message: discord.Message, roast: bool = False):
     if pilot_control.is_active():
         return
+    if diagnostics.discord_request_cooldown() > 0:
+        return
     if diagnostics.service_outage()["down"]:
         with contextlib.suppress(Exception):
             await message.reply(MAINTENANCE_NOTICE, mention_author=False,
@@ -2801,6 +2828,8 @@ async def _reply(message: discord.Message, roast: bool = False):
 
 async def handle_reply(message: discord.Message, roast: bool = False):
     if pilot_control.is_active():
+        return
+    if diagnostics.discord_request_cooldown() > 0:
         return
     if not channel_policy.conversation_allowed(mem, message.guild, message.channel):
         return

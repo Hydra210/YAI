@@ -78,6 +78,18 @@ def is_permanent_auth_failure(exc) -> bool:
     return True
 
 
+async def _close_http_session(client, logger):
+    """Close a failed login's aiohttp session without marking the Client closed."""
+    http = getattr(client, "http", None)
+    close = getattr(http, "close", None)
+    if close is None:
+        return
+    try:
+        await close()
+    except Exception as exc:
+        logger.debug("could not close failed Discord HTTP session (%s)", type(exc).__name__)
+
+
 async def run(client, token: str, diagnostics, logger: logging.Logger):
     attempt = 0
     gateway_presence_attempted = False
@@ -91,6 +103,7 @@ async def run(client, token: str, diagnostics, logger: logging.Logger):
             status = getattr(exc, "status", 0) or 0
             if is_permanent_auth_failure(exc):
                 diagnostics.record_startup_failure(status, None, type(exc).__name__, blocked=True)
+                await _close_http_session(client, logger)
                 logger.critical(
                     "Discord authentication was rejected (HTTP %s). The health/dashboard server "
                     "will remain online; fix the bot token or application access and redeploy.",
@@ -121,6 +134,9 @@ async def run(client, token: str, diagnostics, logger: logging.Logger):
                 "Unexpected Discord startup failure; keeping the web service online and retrying in %.0f seconds",
                 delay,
             )
+        # A failed login can leave discord.py's aiohttp session open. Close only
+        # the HTTP session (not Client.close) so the same Client can retry cleanly.
+        await _close_http_session(client, logger)
         edge_cooldown = diagnostics.discord_request_cooldown()
         if edge_cooldown > 0 and not gateway_presence_attempted:
             gateway_presence_attempted = True

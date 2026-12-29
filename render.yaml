@@ -13,6 +13,8 @@ services:
         value: "1"
       - key: DISCORD_TOKEN
         sync: false
+      - key: YUKI_SERVICE_URL
+        sync: false
       - key: DISCORD_CLIENT_ID
         sync: false
       - key: DISCORD_CLIENT_SECRET
