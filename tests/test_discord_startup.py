@@ -122,3 +122,46 @@ def test_gateway_presence_uses_dnd_for_reply_service_outage_without_edge_cooldow
     payload = discord_startup.gateway_presence.presence_payload(Diagnostics())
     assert payload["status"] == "dnd"
     assert payload["activities"] == [{"name": "Under maintenance", "type": 0}]
+
+
+@pytest.mark.asyncio
+async def test_failed_login_closes_http_session_before_retry(monkeypatch):
+    class Diagnostics:
+        def record_startup_attempt(self):
+            pass
+
+        def record_startup_failure(self, *args, **kwargs):
+            pass
+
+        def record_startup_stopped(self):
+            self.stopped = True
+
+        def discord_request_cooldown(self):
+            return 0.0
+
+    class Http:
+        closes = 0
+
+        async def close(self):
+            self.closes += 1
+
+    class Client:
+        def __init__(self):
+            self.calls = 0
+            self.http = Http()
+
+        async def start(self, token):
+            self.calls += 1
+            if self.calls == 1:
+                raise aiohttp.ClientConnectionError("simulated login failure")
+
+    async def no_sleep(_duration):
+        return None
+
+    monkeypatch.setattr(discord_startup.asyncio, "sleep", no_sleep)
+    client = Client()
+    diagnostics = Diagnostics()
+    await discord_startup.run(client, "test-token", diagnostics, logging.getLogger("test"))
+    assert client.calls == 2
+    assert client.http.closes == 1
+    assert diagnostics.stopped
