@@ -10,6 +10,8 @@ from datetime import datetime, timezone
 import aiohttp
 import discord
 
+import gateway_presence
+
 
 def _header(headers, name):
     try:
@@ -78,6 +80,7 @@ def is_permanent_auth_failure(exc) -> bool:
 
 async def run(client, token: str, diagnostics, logger: logging.Logger):
     attempt = 0
+    gateway_presence_attempted = False
     while True:
         diagnostics.record_startup_attempt()
         try:
@@ -118,4 +121,15 @@ async def run(client, token: str, diagnostics, logger: logging.Logger):
                 "Unexpected Discord startup failure; keeping the web service online and retrying in %.0f seconds",
                 delay,
             )
-        await asyncio.sleep(delay)
+        edge_cooldown = diagnostics.discord_request_cooldown()
+        if edge_cooldown > 0 and not gateway_presence_attempted:
+            gateway_presence_attempted = True
+            wait_started = time.monotonic()
+            # One isolated Identify per process/cooldown episode at most. If the
+            # Gateway is unavailable, still honor the full REST retry delay.
+            await gateway_presence.hold_online(
+                token, min(delay, edge_cooldown), logger
+            )
+            delay = max(0.0, delay - (time.monotonic() - wait_started))
+        if delay > 0:
+            await asyncio.sleep(delay)
