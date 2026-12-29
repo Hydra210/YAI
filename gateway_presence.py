@@ -30,6 +30,7 @@ async def _read_gateway(ws: aiohttp.ClientWebSocketResponse, ack: asyncio.Event,
             op = packet.get("op")
             data = packet.get("d")
             if op == 1:  # Discord requested an immediate heartbeat.
+                ack.clear()
                 await ws.send_json({"op": 1, "d": None})
             elif op == 11:  # Heartbeat ACK.
                 ack.set()
@@ -85,6 +86,11 @@ async def hold_online(token: str, duration: float, logger: logging.Logger) -> No
                     raise _GatewayEnded("Gateway did not send Hello")
                 interval_ms = int(hello["d"]["heartbeat_interval"])
                 ack = asyncio.Event()
+                ack.set()  # No heartbeat is outstanding before the first interval.
+                reader = asyncio.create_task(_read_gateway(ws, ack, logger), name="yuki-gateway-presence-reader")
+                heartbeats = asyncio.create_task(_heartbeat(ws, ack, interval_ms), name="yuki-gateway-presence-heartbeat")
+                expiry = asyncio.create_task(asyncio.sleep(duration), name="yuki-gateway-presence-expiry")
+                tasks = {reader, heartbeats, expiry}
                 await ws.send_json({
                     "op": 2,
                     "d": {
@@ -104,10 +110,6 @@ async def hold_online(token: str, duration: float, logger: logging.Logger) -> No
                     },
                 })
                 logger.info("Temporary Gateway-only connection identified; normal bot features remain paused")
-                reader = asyncio.create_task(_read_gateway(ws, ack, logger), name="yuki-gateway-presence-reader")
-                heartbeats = asyncio.create_task(_heartbeat(ws, ack, interval_ms), name="yuki-gateway-presence-heartbeat")
-                expiry = asyncio.create_task(asyncio.sleep(duration), name="yuki-gateway-presence-expiry")
-                tasks = {reader, heartbeats, expiry}
                 done, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
                 for task in done:
                     if task is not expiry:
