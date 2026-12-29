@@ -28,7 +28,6 @@ async def _read_gateway(ws: aiohttp.ClientWebSocketResponse, ack: asyncio.Event,
             except (TypeError, ValueError):
                 continue
             op = packet.get("op")
-            data = packet.get("d")
             if op == 1:  # Discord requested an immediate heartbeat.
                 ack.clear()
                 await ws.send_json({"op": 1, "d": None})
@@ -70,7 +69,6 @@ async def hold_online(token: str, duration: float, logger: logging.Logger) -> No
     deadline = time.monotonic() + duration
 
     timeout = aiohttp.ClientTimeout(total=None, connect=_CONNECT_TIMEOUT)
-    started = time.monotonic()
     tasks: set[asyncio.Task] = set()
     try:
         async with aiohttp.ClientSession(timeout=timeout) as session:
@@ -113,7 +111,7 @@ async def hold_online(token: str, duration: float, logger: logging.Logger) -> No
                         },
                     },
                 })
-                logger.info("Temporary Gateway-only connection identified; normal bot features remain paused")
+                logger.info("Temporary Gateway Identify sent; normal bot features remain paused pending READY")
                 done, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
                 for task in done:
                     if task is not expiry:
