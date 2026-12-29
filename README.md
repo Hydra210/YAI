@@ -196,3 +196,10 @@ Built with care by **EXE Development**.
 <sub>Thanks for checking out Yuki.</sub>
 
 </div>
+
+
+## Service URL configuration
+
+Set `YUKI_SERVICE_URL` to the public base URL of the main Yuki Discord bot service, without a trailing slash. The same variable is available to the YAI bot and YAI-Cloud services. When the Render URL changes, update it in both Render services and set the GitHub repository variable `YUKI_SERVICE_URL` so the keep-awake workflow pings the new `/health` endpoint. The workflow retains the previous URL as a fallback until that repository variable is set.
+
+YAI-Cloud's `PUBLIC_URL` is separate: it is the public URL of the Cloud app itself and is used for its Discord OAuth callback.
