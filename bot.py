@@ -827,7 +827,7 @@ class PilotAwareCommandTree(app_commands.CommandTree):
             return
         original = diagnostics.unwrap_exception(error)
         command = getattr(interaction.command, "qualified_name", "unknown")
-        if isinstance(original, discord.HTTPException):
+        if isinstance(original, discord.HTTPException) or getattr(original, "status", None) is not None:
             if not getattr(original, "_yuki_rest_recorded", False):
                 diagnostics.record_discord_error(f"/interactions/{command}", original, 0.0)
         else:
@@ -890,11 +890,14 @@ class YukiClient(discord.Client):
         self.http.request = traced_request
 
     async def setup_hook(self):
+        if getattr(self, "_yuki_setup_complete", False):
+            return
         await self.tree.sync()
         self.learn_task = diagnostics.watch_task(asyncio.create_task(learner()), label="learner")
         self.mod_task = diagnostics.watch_task(asyncio.create_task(mod.loop()), label="moderation_loop")
         self.presence_task = diagnostics.watch_task(asyncio.create_task(presence_loop()), label="presence_loop")
         self.outage_recovery_task = diagnostics.watch_task(asyncio.create_task(outage_recovery_loop()), label="outage_recovery")
+        self._yuki_setup_complete = True
 
 
 intents = discord.Intents.default()
