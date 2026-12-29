@@ -934,6 +934,10 @@ class Mod:
             self.schedule(g.id, soon=True)
         while not self.client.is_closed():
             await asyncio.sleep(30)
+            cooldown = getattr(self.client, "discord_request_cooldown", None)
+            if callable(cooldown) and cooldown() > 0:
+                # Don't queue stale rules/history reads while Discord is blocking REST.
+                continue
             now = time.time()
             for g in list(self.client.guilds):
                 try:
