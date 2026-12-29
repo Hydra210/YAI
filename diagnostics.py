@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import collections
+import email.utils
 import logging
 import re
 import time
+from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
 log = logging.getLogger("yuki.diagnostics")
@@ -27,7 +29,7 @@ def _now():
 
 
 def _safe_route(route):
-    path = getattr(route, "path", None) or getattr(route, "url", None) or "unknown"
+    path = route if isinstance(route, str) else (getattr(route, "path", None) or getattr(route, "url", None) or "unknown")
     path = str(path).split("?", 1)[0]
     try:
         parsed = urlsplit(path)
@@ -44,6 +46,37 @@ def _safe_header(headers, name):
         return str(value)[:160] if value is not None else None
     except Exception:
         return None
+
+
+def unwrap_exception(exc):
+    """Unwrap discord.py command wrappers to the actual HTTP exception."""
+    seen = set()
+    while exc is not None and id(exc) not in seen:
+        seen.add(id(exc))
+        nested = getattr(exc, "original", None)
+        if nested is None:
+            nested = getattr(exc, "__cause__", None)
+        if nested is None:
+            nested = getattr(exc, "__context__", None)
+        if nested is None or nested is exc:
+            break
+        exc = nested
+    return exc
+
+
+def _retry_after_seconds(value, now):
+    if value is None:
+        return None
+    try:
+        return max(0.0, float(value))
+    except (TypeError, ValueError):
+        try:
+            parsed = email.utils.parsedate_to_datetime(str(value))
+            if parsed.tzinfo is None:
+                parsed = parsed.replace(tzinfo=timezone.utc)
+            return max(0.0, parsed.timestamp() - now)
+        except (TypeError, ValueError, OverflowError):
+            return None
 
 
 def _body_kind(exc):
@@ -77,9 +110,10 @@ def record_discord_success(route, elapsed_ms):
 def record_discord_error(route, exc, elapsed_ms):
     now = _now()
     name = _safe_route(route)
+    exc = unwrap_exception(exc)
     response = getattr(exc, "response", None)
     status = int(getattr(response, "status", 0) or getattr(exc, "status", 0) or 0)
-    headers = getattr(response, "headers", {}) or {}
+    headers = getattr(response, "headers", None) or getattr(exc, "headers", {}) or {}
     scope = (_safe_header(headers, "X-RateLimit-Scope") or "unknown").lower()
     retry_after = (_safe_header(headers, "Retry-After")
                    or _safe_header(headers, "X-RateLimit-Reset-After"))
@@ -100,12 +134,21 @@ def record_discord_error(route, exc, elapsed_ms):
         "exception": type(exc).__name__,
         "elapsed_ms": round(float(elapsed_ms), 1),
     }
-    if status == 429 and "cloudflare" in (event["server"] or "").lower() and event["body_kind"] == "html":
-        try:
-            cooldown = float(retry_after) if retry_after is not None else 60.0
-        except (TypeError, ValueError):
-            cooldown = 60.0
-        cooldown = min(86400.0, max(1.0, cooldown))
+    cloudflare_html_429 = (
+        status == 429
+        and event["body_kind"] == "html"
+        and (
+            "cloudflare" in (event["server"] or "").lower()
+            or "1015" in str(getattr(exc, "text", "")).lower()
+            or "you are being rate limited" in str(exc).lower()
+        )
+    )
+    if cloudflare_html_429:
+        cooldown = _retry_after_seconds(retry_after, now)
+        # Cloudflare's HTML 1015 page can outlive a normal Discord bucket.
+        # If it omits Retry-After, back off for 15 minutes instead of retrying rapidly.
+        cooldown = 900.0 if cooldown is None else max(30.0, cooldown)
+        cooldown = min(86400.0, cooldown)
         global _discord_edge_blocked_until
         _discord_edge_blocked_until = max(_discord_edge_blocked_until, now + cooldown)
         event["edge_cooldown_seconds"] = round(cooldown, 1)
