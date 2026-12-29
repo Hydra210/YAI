@@ -19,9 +19,10 @@ jobs:
     steps:
       - name: Ping Render health endpoint
         env:
-          HEALTH_URL: https://y2-jrfx.onrender.com/health
+          # Set the same YUKI_SERVICE_URL repository variable when the Render URL changes.
+          YUKI_SERVICE_URL: ${{ vars.YUKI_SERVICE_URL || 'https://y2-jrfx.onrender.com' }}
         run: |
           curl --fail --silent --show-error \
             --connect-timeout 15 --max-time 45 \
             --retry 2 --retry-delay 10 \
-            "$HEALTH_URL"
+            "$YUKI_SERVICE_URL/health"
