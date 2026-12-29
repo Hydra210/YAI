@@ -71,3 +71,45 @@ def test_critical_reply_failures_trip_outage_and_success_resets_streak():
     diagnostics.record_reply_success()
     assert diagnostics.service_outage()["down"] is False
     assert diagnostics.service_outage()["consecutive_reply_failures"] == 0
+
+
+def test_wrapped_cloudflare_429_sets_process_cooldown(monkeypatch):
+    diagnostics._events.clear()
+    diagnostics._http_window.clear()
+    diagnostics._status_counts.clear()
+    diagnostics._discord_edge_blocked_until = 0.0
+    monkeypatch.setattr(diagnostics, "_now", lambda: 1000.0)
+    response = SimpleNamespace(
+        status=429,
+        headers={
+            "Retry-After": "78146",
+            "Content-Type": "text/html; charset=UTF-8",
+            "Server": "cloudflare",
+            "CF-Ray": "test-ray",
+        },
+    )
+    original = SimpleNamespace(
+        response=response,
+        text="<!doctype html><html><title>Error 1015</title>You are being rate limited</html>",
+    )
+    wrapped = SimpleNamespace(original=original)
+    diagnostics.record_discord_error("/interactions/yuki", wrapped, 0.0)
+    assert diagnostics.discord_request_cooldown() == 78146
+    event = diagnostics.snapshot()["recent_events"][-1]
+    assert event["status"] == 429
+    assert event["route"] == "/interactions/yuki"
+    assert event["edge_cooldown_seconds"] == 78146
+    assert "You are being rate limited" not in str(event)
+
+
+def test_cloudflare_html_429_without_retry_after_uses_safe_backoff(monkeypatch):
+    diagnostics._events.clear()
+    diagnostics._discord_edge_blocked_until = 0.0
+    monkeypatch.setattr(diagnostics, "_now", lambda: 2000.0)
+    response = SimpleNamespace(
+        status=429,
+        headers={"Content-Type": "text/html", "Server": "cloudflare"},
+    )
+    exc = SimpleNamespace(response=response, text="<html>Error 1015</html>")
+    diagnostics.record_discord_error("/channels/123/messages", exc, 1.0)
+    assert diagnostics.discord_request_cooldown() == 900
