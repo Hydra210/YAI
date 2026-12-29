@@ -278,7 +278,10 @@ async def hold_online(token: str, duration: float, logger: logging.Logger,
                         return
                 except (aiohttp.ClientError, asyncio.TimeoutError, OSError) as exc:
                     logger.warning("Temporary Gateway transport failed (%s)", exc)
-                    if not state.can_resume:
+                    # Before the first Identify, retrying a failed socket/Hello
+                    # is safe. After Identify, require a READY session so we
+                    # never send duplicate Identify packets on a flaky link.
+                    if not state.can_resume and state.identify_sent:
                         return
 
                 remaining = deadline - time.monotonic()
