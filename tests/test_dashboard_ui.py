@@ -125,3 +125,20 @@ def test_rules_share_one_scrollable_container_and_cookie_notice_is_persistent():
     assert ".rules-list {" in css and "overflow-y: auto" in css
     assert "@media (max-width: 680px)" in css
     assert ".cookie-banner[hidden]" in css
+
+
+def test_public_dashboard_copy_and_usage_view_avoid_decorative_status_dots():
+    html = (ROOT / "web/dashboard.html").read_text()
+    dashboard_js = (ROOT / "web/dashboard.js").read_text()
+    usage_js = (ROOT / "web/live_ops.js").read_text()
+    usage_css = (ROOT / "web/live_ops.css").read_text()
+
+    assert "Manage your server." in html
+    assert "Sign in with Discord to manage Yuki settings" in html
+    assert "DISCORD_CLIENT_SECRET" not in html
+    assert "Some servers could not be checked right now." in dashboard_js
+    assert "live-ops-live-dot" not in usage_js + usage_css
+    assert "ops-event-dot" not in usage_js + usage_css
+    assert "ops-live-indicator" not in usage_js + usage_css
+    assert "telemetry" not in usage_js.lower()
+    assert "\u2014" not in html + dashboard_js + usage_js
