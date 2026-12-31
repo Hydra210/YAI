@@ -857,7 +857,7 @@ async def wait_for_discord_request_slot():
         _discord_next_request_at = time.monotonic() + 0.5
 
 
-AVATAR_WATCH_USER_ID = int(os.getenv("YUKI_AVATAR_WATCH_USER_ID", "728856632288608336"))
+AVATAR_WATCH_USER_ID = int(os.getenv("YUKI_AVATAR_WATCH_USER_ID", "1520484620129402992"))
 AVATAR_WATCH_INTERVAL_SECONDS = 30
 AVATAR_WATCH_MAX_CHANGES = 5
 AVATAR_WATCH_WINDOW_SECONDS = 60 * 60
