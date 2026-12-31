@@ -857,6 +857,87 @@ async def wait_for_discord_request_slot():
         _discord_next_request_at = time.monotonic() + 0.5
 
 
+AVATAR_WATCH_USER_ID = int(os.getenv("YUKI_AVATAR_WATCH_USER_ID", "728856632288608336"))
+AVATAR_WATCH_INTERVAL_SECONDS = 30
+AVATAR_WATCH_MAX_CHANGES = 5
+AVATAR_WATCH_WINDOW_SECONDS = 60 * 60
+AVATAR_WATCH_STATE_KEY = "yuki_avatar_watcher"
+
+
+async def avatar_watcher_loop():
+    """Mirror one shared-server member's avatar, with a persisted rolling change limit."""
+    missing_member_logged = False
+    while not client.is_ready():
+        await asyncio.sleep(1)
+
+    while True:
+        try:
+            member = next(
+                (found for guild in client.guilds
+                 if (found := guild.get_member(AVATAR_WATCH_USER_ID)) is not None),
+                None,
+            )
+            if member is None:
+                if not missing_member_logged:
+                    log.warning(
+                        "avatar watcher cannot see user %s; Yuki must share a server with that user",
+                        AVATAR_WATCH_USER_ID,
+                    )
+                    missing_member_logged = True
+                await asyncio.sleep(AVATAR_WATCH_INTERVAL_SECONDS)
+                continue
+
+            missing_member_logged = False
+            avatar = member.display_avatar.with_size(1024)
+            avatar_key = str(avatar.key)
+            state = mem.fast_get(0, AVATAR_WATCH_STATE_KEY) or {}
+            if not isinstance(state, dict):
+                state = {}
+
+            now = int(time.time())
+            recent_changes = [
+                int(ts) for ts in state.get("changes", [])
+                if isinstance(ts, (int, float)) and now - int(ts) < AVATAR_WATCH_WINDOW_SECONDS
+            ]
+
+            if state.get("source_avatar_key") == avatar_key:
+                await asyncio.sleep(AVATAR_WATCH_INTERVAL_SECONDS)
+                continue
+
+            if len(recent_changes) >= AVATAR_WATCH_MAX_CHANGES:
+                await asyncio.sleep(AVATAR_WATCH_INTERVAL_SECONDS)
+                continue
+
+            image_bytes = await avatar.read()
+            if not image_bytes or len(image_bytes) > 8 * 1024 * 1024:
+                raise ValueError("source avatar was empty or exceeded the 8 MiB safety limit")
+            if client.user is None:
+                await asyncio.sleep(AVATAR_WATCH_INTERVAL_SECONDS)
+                continue
+
+            await client.user.edit(avatar=image_bytes)
+            recent_changes.append(now)
+            await asyncio.to_thread(
+                mem.fast_set,
+                0,
+                AVATAR_WATCH_STATE_KEY,
+                {"source_avatar_key": avatar_key, "changes": recent_changes},
+            )
+            log.info(
+                "Yuki avatar updated from monitored user %s (%d/%d changes in rolling hour)",
+                AVATAR_WATCH_USER_ID,
+                len(recent_changes),
+                AVATAR_WATCH_MAX_CHANGES,
+            )
+        except discord.HTTPException as exc:
+            # discord.py handles Discord's normal 429 retry behavior; don't count failures.
+            log.warning("avatar watcher update failed; will retry on a later check (%s)", type(exc).__name__)
+        except Exception:
+            log.exception("avatar watcher cycle failed")
+
+        await asyncio.sleep(AVATAR_WATCH_INTERVAL_SECONDS)
+
+
 class YukiClient(discord.Client):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
@@ -897,6 +978,7 @@ class YukiClient(discord.Client):
         self.mod_task = diagnostics.watch_task(asyncio.create_task(mod.loop()), label="moderation_loop")
         self.presence_task = diagnostics.watch_task(asyncio.create_task(presence_loop()), label="presence_loop")
         self.outage_recovery_task = diagnostics.watch_task(asyncio.create_task(outage_recovery_loop()), label="outage_recovery")
+        self.avatar_watcher_task = diagnostics.watch_task(asyncio.create_task(avatar_watcher_loop()), label="avatar_watcher")
         self._yuki_setup_complete = True
 
 
