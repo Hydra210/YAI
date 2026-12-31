@@ -6,7 +6,7 @@
     user: null, csrf: null, guilds: [], guildId: null, snapshot: null, botAvatarUrl: null,
     statistics: [], statisticsTotal: 0, statisticsDiscordCounts: {}, statisticsLoading: false, statisticsError: null,
     activeView: 'server', sectionId: null, baseline: new Map(), drafts: new Map(), busy: false,
-    loading: false, alert: null, loadError: null, requestId: 0
+    loading: false, alert: null, loadError: null, guildDiscoveryPartial: false, requestId: 0
   };
   const svgNS = 'http://www.w3.org/2000/svg';
   const paths = {
@@ -274,6 +274,7 @@
     render();
     try {
       const data = await request('/dashboard/api/guilds');
+      state.guildDiscoveryPartial = Boolean(data && data.partial);
       if (!data || !Array.isArray(data.guilds)) throw new Error('The server returned an unexpected server list. Please try again.');
       state.guilds = data.guilds.filter((guild) => guild && guild.id != null).map((guild) => ({ ...guild, id: String(guild.id) }));
       state.guildId = state.guilds.length ? state.guilds[0].id : null;
@@ -286,6 +287,7 @@
       else render();
     } catch (error) {
       state.loading = false;
+      state.guildDiscoveryPartial = false;
       state.loadError = { message: errorMessage(error), scope: 'guilds' };
       render();
     }
@@ -372,7 +374,7 @@
     const select = $('server-select');
     select.replaceChildren();
     if (!state.guilds.length) {
-      const option = el('option', '', state.loading ? 'loading servers...' : 'no server selected');
+      const option = el('option', '', state.loading ? 'Loading servers...' : 'No server selected');
       option.value = '';
       select.append(option);
     } else {
@@ -394,7 +396,12 @@
     const wrap = el('div', 'content-wrap');
     target.append(wrap);
     if (!state.loading && state.alert) wrap.append(alertBox(state.alert.kind, state.alert.message));
-    if (!state.loading && !state.csrf) wrap.append(alertBox('warning', 'Your session is missing its security token. Editing, refreshing rules, and signing out are unavailable. Reload the page or sign in again.'));
+    if (!state.loading && state.guildDiscoveryPartial) {
+      const partial = alertBox('warning', 'Some servers could not be checked right now. You can still manage the servers that loaded.');
+      partial.append(button('Refresh server list', 'button button-small', loadGuilds));
+      wrap.append(partial);
+    }
+    if (!state.loading && !state.csrf) wrap.append(alertBox('warning', 'Your session needs to be refreshed before you can make changes. Reload the page or sign in again.'));
     if (state.activeView === 'statistics') {
       renderStatistics(wrap);
       return;
@@ -402,21 +409,21 @@
     if (state.loading) {
       const loading = el('div', 'loading-content');
       loading.setAttribute('role', 'status');
-      loading.append(el('span', 'spinner'), el('span', '', 'loading your workspace...'));
+      loading.append(el('span', 'spinner'), el('span', '', 'Loading your workspace...'));
       wrap.append(loading);
       return;
     }
     if (state.loadError) {
       wrap.append(breadcrumb('dashboard', 'workspace'));
       const retry = () => state.loadError.scope === 'guilds' ? loadGuilds() : loadGuild(state.guildId);
-      const box = emptyState('couldn’t load your workspace', state.loadError.message, 'try again', retry);
+      const box = emptyState('Couldn’t load your workspace', state.loadError.message, 'Try again', retry);
       if (state.loadError.message.startsWith('Your session has expired.')) box.append(loginLink());
       wrap.append(box);
       return;
     }
     if (!state.guilds.length) {
       wrap.append(breadcrumb('dashboard', 'workspace'));
-      wrap.append(emptyState('no servers available', 'There aren’t any servers available to manage right now. Check that Yuki is in your server and that you have the required permissions.', 'check again', loadGuilds));
+      wrap.append(emptyState('No servers available', 'Yuki needs to be in the server, and your Discord account needs permission to manage it.', 'Check again', loadGuilds));
       return;
     }
     if (!state.snapshot) return;
@@ -448,7 +455,7 @@
     return box;
   }
   function loginLink() {
-    const link = el('a', 'alert-link', 'sign in again ↗');
+    const link = el('a', 'alert-link', 'Sign in again');
     link.href = '/dashboard/login';
     return link;
   }
@@ -472,7 +479,7 @@
   function renderOverview(wrap) {
     const page = heading('Overview');
     const actions = el('div', 'heading-actions');
-    const refresh = button('refresh server rules', 'button', refreshRules);
+    const refresh = button('Refresh server rules', 'button', refreshRules);
     refresh.prepend(icon('refresh'));
     refresh.disabled = state.busy || !state.csrf;
     actions.append(refresh);
@@ -493,7 +500,7 @@
     top.append(el('h2', '', 'Server settings'));
     wrap.append(top);
     if (!sections.length) {
-      wrap.append(emptyState('no settings available', 'There are no settings sections available for this server right now.'));
+      wrap.append(emptyState('No settings available', 'There are no settings to manage for this server right now.'));
     } else {
       const grid = el('div', 'section-grid');
       sections.forEach((section) => {
@@ -516,23 +523,23 @@
   }
   function renderStatistics(wrap) {
     wrap.append(breadcrumb('dashboard', 'statistics overview'));
-    wrap.append(heading('Statistics overview', 'Every server Yuki is currently in. This inventory is read-only; server settings remain limited to servers you can manage.'));
+    wrap.append(heading('Statistics overview', 'See the servers Yuki is in. You can only change settings in servers where you have permission.'));
     if (state.statisticsLoading) {
       const loading = el('div', 'loading-content');
       loading.setAttribute('role', 'status');
-      loading.append(el('span', 'spinner'), el('span', '', 'loading bot server statistics...'));
+      loading.append(el('span', 'spinner'), el('span', '', 'Loading server statistics...'));
       wrap.append(loading);
       return;
     }
     if (state.statisticsError) {
-      wrap.append(emptyState('couldn’t load bot statistics', state.statisticsError, 'try again', loadStatistics));
+      wrap.append(emptyState('Couldn’t load statistics', state.statisticsError, 'try again', loadStatistics));
       return;
     }
     const counts = state.statisticsDiscordCounts || {};
     const metrics = [
-      { label: 'LIVE SERVER LIST', value: String(state.statisticsTotal), detail: 'Servers in Yuki’s live connection' },
-      { label: 'SERVER INSTALLS', value: Number.isInteger(counts.guild_installs) ? '~' + counts.guild_installs : '—', detail: 'Discord estimate' },
-      { label: 'USER INSTALLS', value: Number.isInteger(counts.user_installs) ? '~' + counts.user_installs : '—', detail: 'Discord estimate' }
+      { label: 'SERVERS', value: String(state.statisticsTotal), detail: 'Servers Yuki is in' },
+      { label: 'SERVER INSTALLS', value: Number.isInteger(counts.guild_installs) ? '~' + counts.guild_installs : 'Not available', detail: 'Discord estimate' },
+      { label: 'USER INSTALLS', value: Number.isInteger(counts.user_installs) ? '~' + counts.user_installs : 'Not available', detail: 'Discord estimate' }
     ];
     const summary = el('div', 'statistics-metrics');
     metrics.forEach((metric) => {
@@ -543,7 +550,7 @@
     });
     wrap.append(summary);
     const note = el('p', 'statistics-note',
-      'Discord only provides approximate install counts, not a list of individual user installers. The server list below contains the guilds Yuki’s live connection currently knows about.');
+      'Discord provides estimated install counts. The list below shows the servers Yuki is currently in.');
     wrap.append(note);
     const title = el('div', 'overview-title');
     title.append(el('h2', '', 'All servers'));
