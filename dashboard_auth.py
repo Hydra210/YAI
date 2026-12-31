@@ -763,7 +763,7 @@ class _Dashboard:
         if (isinstance(cached, dict) and cached.get("expires", 0) > time.monotonic()
                 and isinstance(cached.get("guilds"), list)):
             self._still_valid(token, cached_session)
-            return web.json_response({"guilds": cached["guilds"]})
+            return web.json_response({"guilds": cached["guilds"], "partial": False})
 
         session, ids = await self._identity_and_guilds(request)
         client = self.context.client
@@ -772,9 +772,16 @@ class _Dashboard:
         async def check(guild):
             try:
                 authorized, _ = await self._authorized(str(guild.id), session["user"]["id"], ids[str(guild.id)])
-                return _guild_info(authorized)
+                return _guild_info(authorized), False
             except _Forbidden:
-                return None
+                return None, False
+            except _Unavailable:
+                log.warning("dashboard server discovery temporarily failed for server %s", guild.id)
+                return None, True
+            except Exception as exc:
+                log.warning("dashboard server discovery failed for server %s (%s)", guild.id, type(exc).__name__)
+                return None, True
+
         tasks = [asyncio.create_task(check(g)) for g in candidates]
         try:
             results = await asyncio.wait_for(asyncio.gather(*tasks), timeout=_GUILD_DISCOVERY_TIMEOUT)
@@ -785,13 +792,18 @@ class _Dashboard:
                 if not task.done():
                     task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
-        visible = [g for g in results if g is not None]
-        session["manageable_guilds_cache"] = {
-            "expires": time.monotonic() + _DISCOVERY_CACHE_TTL,
-            "guilds": visible,
-        }
+
+        visible = [info for info, failed in results if info is not None]
+        failed_count = sum(1 for _, failed in results if failed)
+        if failed_count and not visible:
+            raise _Unavailable()
+        if not failed_count:
+            session["manageable_guilds_cache"] = {
+                "expires": time.monotonic() + _DISCOVERY_CACHE_TTL,
+                "guilds": visible,
+            }
         self._still_valid(token, session)
-        return web.json_response({"guilds": visible})
+        return web.json_response({"guilds": visible, "partial": bool(failed_count)})
 
     async def _guild(self, request, write=False):
         token, session = self._session(request)
