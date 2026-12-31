@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const $ = (selector, root = document) => root.querySelector(selector);
-  const fmt = (n) => Number.isFinite(Number(n)) ? new Intl.NumberFormat().format(Number(n)) : '—';
+  const fmt = (n) => Number.isFinite(Number(n)) ? new Intl.NumberFormat().format(Number(n)) : 'Not available';
   const ago = (seconds) => seconds == null ? 'never used' : seconds < 2 ? 'just now' : seconds < 60 ? Math.round(seconds) + 's ago' : Math.floor(seconds / 60) + 'm ago';
   const pct = (remaining, limit) => Number.isFinite(Number(remaining)) && Number(limit) > 0
     ? Math.max(0, Math.min(100, Number(remaining) / Number(limit) * 100)) : null;
@@ -10,7 +10,7 @@
   const nav = document.createElement('button');
   nav.type = 'button';
   nav.className = 'nav-item live-ops-nav';
-  nav.innerHTML = '<span class="live-ops-nav-mark" aria-hidden="true"></span><span>live ops</span><span class="live-ops-live-dot" aria-hidden="true"></span>';
+  nav.innerHTML = '<span class="live-ops-nav-mark" aria-hidden="true"></span><span>Usage</span>';
   async function getData() {
     const response = await fetch('/dashboard/api/live-ops?days=' + selectedRange, { credentials: 'same-origin', cache: 'no-store' });
     if (response.status === 403 || response.status === 401) return null;
@@ -24,7 +24,7 @@
     return n;
   }
   function rollingValue(value, previous, className) {
-    const currentText = String(value == null ? '—' : value);
+    const currentText = String(value == null ? 'Not available' : value);
     const previousText = previous == null ? currentText : String(previous);
     const wrap = node('span', 'ops-counter' + (className ? ' ' + className : ''));
     wrap.setAttribute('aria-label', currentText);
@@ -99,13 +99,13 @@
     const history = data.usage_history || {};
     const points = Array.isArray(history.points) ? history.points : [];
     const metricKey = selectedHistoryMetric;
-    const label = metricKey === 'tokens' ? 'TOKENS USED' : 'REQUESTS';
+    const label = metricKey === 'tokens' ? 'Tokens used' : 'Requests';
     const total = Number(history[metricKey] || 0);
     const section = node('section', 'ops-history');
     const head = node('div', 'ops-history-heading');
     const title = node('div');
     title.append(node('span', 'ops-history-eyebrow', 'USAGE OVER TIME'), node('h2', '', 'Usage history'),
-      node('p', '', 'Actual provider usage retained for 90 days.'));
+      node('p', '', 'Usage history from the last 90 days.'));
     const totalWrap = node('div', 'ops-history-total');
     totalWrap.append(node('span', '', label + ' · ' + selectedRange + ' DAYS'), node('strong', '', fmt(total)));
     head.append(title, totalWrap);
@@ -123,7 +123,7 @@
       });
       controls.append(button);
     });
-    const metricButton = node('button', 'ops-range ops-history-toggle', metricKey === 'tokens' ? 'SHOW REQUESTS' : 'SHOW TOKENS');
+    const metricButton = node('button', 'ops-range ops-history-toggle', metricKey === 'tokens' ? 'Show requests' : 'Show tokens');
     metricButton.type = 'button';
     metricButton.addEventListener('click', () => {
       selectedHistoryMetric = metricKey === 'tokens' ? 'requests' : 'tokens';
@@ -134,7 +134,7 @@
 
     const chartWrap = node('div', 'ops-history-chart');
     if (!points.length) {
-      chartWrap.append(node('div', 'ops-empty', 'No historical usage yet. New successful Groq responses will start filling this graph.'));
+      chartWrap.append(node('div', 'ops-empty', 'No usage history yet. New requests will appear here.'));
     } else {
       const ns = 'http://www.w3.org/2000/svg';
       const svg = document.createElementNS(ns, 'svg');
@@ -181,39 +181,37 @@
     host.replaceChildren();
     const page = node('div', 'content-wrap ops-page' + (previousData ? '' : ' ops-first-render'));
     const crumb = node('div', 'breadcrumb');
-    crumb.append(node('span', '', 'dashboard'), node('span', 'slash', '/'), node('span', 'current', 'live operations'));
+    crumb.append(node('span', '', 'Dashboard'), node('span', 'slash', '/'), node('span', 'current', 'Usage'));
     page.append(crumb);
     const heading = node('div', 'ops-heading');
     const title = node('div');
-    title.append(node('div', 'ops-eyebrow', 'YUKI / SYSTEM MONITOR'), node('h1', '', 'Live operations'), node('p', '', 'A real-time view of the runtime. Read-only telemetry — no extra model calls.'));
-    const live = node('div', 'ops-live-pill');
-    live.append(node('span', 'ops-live-indicator'), node('span', '', 'LIVE'));
-    heading.append(title, live); page.append(heading);
+    title.append(node('div', 'ops-eyebrow', 'YUKI / USAGE'), node('h1', '', 'Usage'), node('p', '', 'See recent activity and how Yuki is using connected accounts.'));
+    heading.append(title); page.append(heading);
     const pools = Array.isArray(data.pools) ? data.pools : [];
     const activeCount = Number(data.active_requests || 0);
     const metrics = node('div', 'ops-metrics');
     const combinedDetail = fmt(data.combined_tpm_limit) + ' TPM across ' + fmt(data.known_accounts) +
-      ' healthy organizations' + (data.combined_tpm_estimated ? ' · includes estimates' : '');
+      ' connected accounts' + (data.combined_tpm_estimated ? ' · some values are estimates' : '');
     const previousOrchestration = previousData && previousData.orchestration;
     const orchestrationValue = data.orchestration && data.orchestration.enabled
       ? fmt(data.orchestration.healthy_coordinators) + ' / ' + fmt(data.orchestration.coordinator_accounts) : 'OFF';
     const previousOrchestrationValue = previousOrchestration && previousOrchestration.enabled
       ? fmt(previousOrchestration.healthy_coordinators) + ' / ' + fmt(previousOrchestration.coordinator_accounts) : 'OFF';
     metrics.append(
-      metric('HEALTHY ORGS', fmt(data.known_accounts), fmt(data.usage_accounts) + ' configured organizations tracked', previousData ? fmt(previousData.known_accounts) : null),
-      metric('COMBINED TPM LEFT', fmt(data.combined_tpm_remaining), combinedDetail, previousData ? fmt(previousData.combined_tpm_remaining) : null),
-      metric('COMBINED TPM USED', fmt(data.combined_tpm_used), 'Estimated usage in the current minute window', previousData ? fmt(previousData.combined_tpm_used) : null),
-      metric('ACTIVE INFERENCES', fmt(activeCount), activeCount ? 'Requests currently in flight' : 'No requests running right now', previousData ? fmt(previousData.active_requests || 0) : null),
-      metric('TOTAL REQUESTS', fmt(data.total_requests), 'Successful provider calls across the last 90 days', previousData ? fmt(previousData.total_requests) : null),
-      metric('TOKENS USED', fmt(data.total_tokens), 'Actual provider usage across the last 90 days', previousData ? fmt(previousData.total_tokens) : null),
+      metric('AVAILABLE ACCOUNTS', fmt(data.known_accounts), fmt(data.usage_accounts) + ' connected accounts tracked', previousData ? fmt(previousData.known_accounts) : null),
+      metric('TOKENS PER MINUTE LEFT', fmt(data.combined_tpm_remaining), combinedDetail, previousData ? fmt(previousData.combined_tpm_remaining) : null),
+      metric('TOKENS USED THIS MINUTE', fmt(data.combined_tpm_used), 'Estimated usage for the current minute', previousData ? fmt(previousData.combined_tpm_used) : null),
+      metric('ACTIVE REQUESTS', fmt(activeCount), activeCount ? 'Requests currently running' : 'No requests running right now', previousData ? fmt(previousData.active_requests || 0) : null),
+      metric('TOTAL REQUESTS', fmt(data.total_requests), 'Successful requests in the last 90 days', previousData ? fmt(previousData.total_requests) : null),
+      metric('TOKENS USED', fmt(data.total_tokens), 'Tokens used in the last 90 days', previousData ? fmt(previousData.total_tokens) : null),
       metric('ORCHESTRATOR', orchestrationValue, data.orchestration
         ? fmt(data.orchestration.healthy_workers) + ' / ' + fmt(data.orchestration.worker_accounts) + ' healthy worker organizations'
-        : 'Coordinator pool status unavailable', previousData ? previousOrchestrationValue : null)
+        : 'Coordinator information is unavailable', previousData ? previousOrchestrationValue : null)
     );
     page.append(metrics);
     page.append(historyPanel(data));
     const sectionHead = node('div', 'ops-section-head');
-    sectionHead.append(node('div', '', 'ACCOUNT NETWORK'), node('span', 'ops-section-meta', pools.length + ' saved-key cards visible · refreshes every 3 seconds'));
+    sectionHead.append(node('div', '', 'CONNECTED ACCOUNTS'), node('span', 'ops-section-meta', pools.length + ' accounts · updates every 3 seconds'));
     page.append(sectionHead);
     const grid = node('div', 'ops-key-grid');
     if (!pools.length) grid.append(node('div', 'ops-empty', 'No Groq accounts are configured in this runtime.'));
@@ -227,7 +225,7 @@
       const identity = node('div', 'ops-key-identity');
       identity.append(node('span', 'ops-key-icon', 'G'), node('div', 'ops-key-title'));
       $('.ops-key-title', identity).append(node('strong', '', pool.label || 'Groq account'), node('span', 'ops-key-model', pool.model || 'No model request yet'));
-      const status = node('span', 'ops-status ' + (busy ? 'busy' : pool.last_seen_seconds == null ? 'idle' : pool.status === 'error' ? 'error' : 'ready'), busy ? 'IN USE' : pool.last_seen_seconds == null ? 'STANDBY' : pool.status === 'error' ? 'LAST ERROR' : 'READY');
+      const status = node('span', 'ops-status ' + (busy ? 'busy' : pool.last_seen_seconds == null ? 'idle' : pool.status === 'error' ? 'error' : 'ready'), busy ? 'In use' : pool.last_seen_seconds == null ? 'Not used yet' : pool.status === 'error' ? 'Last error' : 'Available');
       top.append(identity, status); card.append(top);
       const mini = node('div', 'ops-key-stats');
       mini.append(node('div', '', fmt(pool.in_flight) + ' <small>in flight</small>'), node('div', '', fmt(pool.requests) + ' <small>requests</small>'), node('div', '', fmt(pool.tokens) + ' <small>tokens</small>'));
@@ -239,30 +237,29 @@
         item.append(rollingValue(fmt(value), previousPool ? fmt(previousPool[previousKey]) : null, ''), node('span', '', label)); mini.append(item);
       });
       card.append(mini);
-      card.append(quota('TOKENS / MINUTE REMAINING', pool.tpm_remaining, pool.tpm_limit));
-      card.append(quota('DAILY API REQUESTS REMAINING', pool.rpd_remaining, pool.rpd_limit));
-      card.append(node('div', 'ops-key-foot', 'Last activity · ' + ago(pool.last_seen_seconds)));
+      card.append(quota('Tokens per minute remaining', pool.tpm_remaining, pool.tpm_limit));
+      card.append(quota('Daily requests remaining', pool.rpd_remaining, pool.rpd_limit));
+      card.append(node('div', 'ops-key-foot', 'Last activity: ' + ago(pool.last_seen_seconds)));
       grid.append(card);
     });
     page.append(grid);
     const feedHead = node('div', 'ops-section-head ops-feed-head');
-    feedHead.append(node('div', '', 'INFERENCE ACTIVITY'), node('span', 'ops-section-meta', 'Latest provider events'));
+    feedHead.append(node('div', '', 'RECENT REQUESTS'), node('span', 'ops-section-meta', 'Latest activity'));
     page.append(feedHead);
     const feed = node('div', 'ops-feed');
     const events = Array.isArray(data.events) ? data.events : [];
-    if (!events.length) feed.append(node('div', 'ops-empty', 'Waiting for the first request. When Yuki calls Groq, the selected account and result will appear here.'));
+    if (!events.length) feed.append(node('div', 'ops-empty', 'No requests yet. Recent activity will appear here.'));
     events.slice(0, 30).forEach((event) => {
       const row = node('div', 'ops-event');
-      const dot = node('span', 'ops-event-dot ' + (event.status === 'success' ? 'ok' : 'bad'));
       const details = node('div', 'ops-event-main');
       details.append(node('strong', '', event.key || 'Groq account'), node('span', '', event.model || 'Unknown model'));
       const result = node('div', 'ops-event-result');
-      result.append(node('strong', '', event.status === 'success' ? 'COMPLETED' : String(event.status || 'EVENT').toUpperCase()), node('span', '', event.tokens == null ? 'usage unavailable' : fmt(event.tokens) + ' tokens'));
+      result.append(node('strong', '', event.status === 'success' ? 'Completed' : String(event.status || 'Event')), node('span', '', event.tokens == null ? 'Usage unavailable' : fmt(event.tokens) + ' tokens'));
       const time = node('time', 'ops-event-time', new Date(Number(event.at || 0) * 1000).toLocaleTimeString());
-      row.append(dot, details, result, time); feed.append(row);
+      row.append(details, result, time); feed.append(row);
     });
     page.append(feed);
-    const note = node('p', 'ops-privacy-note', 'Privacy: this page never displays API keys, prompts, message contents, or private model reasoning. It only shows runtime activity, provider quota snapshots, model names, and token counts.');
+    const note = node('p', 'ops-privacy-note', 'This page shows account activity and usage totals. API keys, prompts, and message contents are never displayed.');
     page.append(note);
     host.append(page);
   }
@@ -283,7 +280,7 @@
     } catch (error) {
       const host = $('#workspace-content');
       if (active && host) {
-        host.replaceChildren(node('div', 'content-wrap', 'Live telemetry is temporarily unavailable. It will retry automatically.'));
+        host.replaceChildren(node('div', 'content-wrap', 'Usage information is temporarily unavailable. It will retry automatically.'));
       }
     } finally { loading = false; }
   }
