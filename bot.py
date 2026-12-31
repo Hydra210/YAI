@@ -877,18 +877,23 @@ async def avatar_watcher_loop():
                  if (found := guild.get_member(AVATAR_WATCH_USER_ID)) is not None),
                 None,
             )
-            if member is None:
-                if not missing_member_logged:
-                    log.warning(
-                        "avatar watcher cannot see user %s; Yuki must share a server with that user",
+            if member is not None:
+                # Prefer the guild member avatar so server-specific profile avatars are mirrored too.
+                avatar_source = member
+                source_type = "guild member"
+                missing_member_logged = False
+            else:
+                # Fall back to Discord's user endpoint; this works without a mutual server.
+                avatar_source = await client.fetch_user(AVATAR_WATCH_USER_ID)
+                source_type = "global user"
+                if missing_member_logged:
+                    log.info(
+                        "avatar watcher can access user %s through Discord user lookup",
                         AVATAR_WATCH_USER_ID,
                     )
-                    missing_member_logged = True
-                await asyncio.sleep(AVATAR_WATCH_INTERVAL_SECONDS)
-                continue
+                missing_member_logged = False
 
-            missing_member_logged = False
-            avatar = member.display_avatar.with_size(1024)
+            avatar = avatar_source.display_avatar.with_size(1024)
             avatar_key = str(avatar.key)
             state = mem.fast_get(0, AVATAR_WATCH_STATE_KEY) or {}
             if not isinstance(state, dict):
@@ -924,8 +929,9 @@ async def avatar_watcher_loop():
                 {"source_avatar_key": avatar_key, "changes": recent_changes},
             )
             log.info(
-                "Yuki avatar updated from monitored user %s (%d/%d changes in rolling hour)",
+                "Yuki avatar updated from monitored user %s via %s (%d/%d changes in rolling hour)",
                 AVATAR_WATCH_USER_ID,
+                source_type,
                 len(recent_changes),
                 AVATAR_WATCH_MAX_CHANGES,
             )
