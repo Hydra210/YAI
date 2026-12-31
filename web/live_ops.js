@@ -14,7 +14,7 @@
   async function getData() {
     const response = await fetch('/dashboard/api/live-ops?days=' + selectedRange, { credentials: 'same-origin', cache: 'no-store' });
     if (response.status === 403 || response.status === 401) return null;
-    if (!response.ok) throw new Error('Live telemetry is temporarily unavailable.');
+    if (!response.ok) throw new Error('Usage information is temporarily unavailable.');
     return response.json();
   }
   function node(tag, cls, value) {
@@ -84,7 +84,7 @@
   function quota(label, remaining, limit, suffix) {
     const wrap = node('div', 'ops-quota');
     const head = node('div', 'ops-quota-head');
-    head.append(node('span', '', label), node('strong', '', remaining == null || limit == null ? 'waiting for provider data' : fmt(remaining) + ' / ' + fmt(limit) + (suffix || '')));
+    head.append(node('span', '', label), node('strong', '', remaining == null || limit == null ? 'Usage data is not available yet' : fmt(remaining) + ' / ' + fmt(limit) + (suffix || '')));
     wrap.append(head);
     const track = node('div', 'ops-quota-track');
     const fill = node('span', 'ops-quota-fill');
@@ -190,11 +190,11 @@
     const pools = Array.isArray(data.pools) ? data.pools : [];
     const activeCount = Number(data.active_requests || 0);
     const metrics = node('div', 'ops-metrics');
-    const combinedDetail = fmt(data.combined_tpm_limit) + ' TPM across ' + fmt(data.known_accounts) +
+    const combinedDetail = fmt(data.combined_tpm_limit) + ' tokens per minute across ' + fmt(data.known_accounts) +
       ' connected accounts' + (data.combined_tpm_estimated ? ' · some values are estimates' : '');
     const previousOrchestration = previousData && previousData.orchestration;
     const orchestrationValue = data.orchestration && data.orchestration.enabled
-      ? fmt(data.orchestration.healthy_coordinators) + ' / ' + fmt(data.orchestration.coordinator_accounts) : 'OFF';
+      ? fmt(data.orchestration.healthy_coordinators) + ' / ' + fmt(data.orchestration.coordinator_accounts) : 'Not enabled';
     const previousOrchestrationValue = previousOrchestration && previousOrchestration.enabled
       ? fmt(previousOrchestration.healthy_coordinators) + ' / ' + fmt(previousOrchestration.coordinator_accounts) : 'OFF';
     metrics.append(
@@ -204,8 +204,8 @@
       metric('ACTIVE REQUESTS', fmt(activeCount), activeCount ? 'Requests currently running' : 'No requests running right now', previousData ? fmt(previousData.active_requests || 0) : null),
       metric('TOTAL REQUESTS', fmt(data.total_requests), 'Successful requests in the last 90 days', previousData ? fmt(previousData.total_requests) : null),
       metric('TOKENS USED', fmt(data.total_tokens), 'Tokens used in the last 90 days', previousData ? fmt(previousData.total_tokens) : null),
-      metric('ORCHESTRATOR', orchestrationValue, data.orchestration
-        ? fmt(data.orchestration.healthy_workers) + ' / ' + fmt(data.orchestration.worker_accounts) + ' healthy worker organizations'
+      metric('REQUEST ROUTING', orchestrationValue, data.orchestration
+        ? fmt(data.orchestration.healthy_workers) + ' / ' + fmt(data.orchestration.worker_accounts) + ' available worker accounts'
         : 'Coordinator information is unavailable', previousData ? previousOrchestrationValue : null)
     );
     page.append(metrics);
@@ -214,7 +214,7 @@
     sectionHead.append(node('div', '', 'CONNECTED ACCOUNTS'), node('span', 'ops-section-meta', pools.length + ' accounts · updates every 3 seconds'));
     page.append(sectionHead);
     const grid = node('div', 'ops-key-grid');
-    if (!pools.length) grid.append(node('div', 'ops-empty', 'No Groq accounts are configured in this runtime.'));
+    if (!pools.length) grid.append(node('div', 'ops-empty', 'No connected accounts are available right now.'));
     const previousPools = new Map((previousData && Array.isArray(previousData.pools) ? previousData.pools : [])
       .map((pool) => [String(pool.id || pool.label || ''), pool]));
     pools.forEach((pool) => {
