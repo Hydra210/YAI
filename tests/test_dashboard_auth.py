@@ -294,6 +294,30 @@ async def test_fresh_membership_and_permissions_are_rechecked_on_each_request(en
 
 
 @pytest.mark.asyncio
+async def test_guild_discovery_returns_available_servers_when_one_lookup_fails(env):
+    await login(env)
+    second = Guild()
+    second.id = 456
+    second.name = "Second server"
+    async def unavailable_member(_uid):
+        raise auth._Unavailable()
+    second.fetch_member = unavailable_member
+    env.client.guilds.append(second)
+    env.client.get_guild = lambda gid: next((g for g in env.client.guilds if g.id == gid), None)
+    async def fetch_guild(gid):
+        guild = next(g for g in env.client.guilds if g.id == gid)
+        return SimpleNamespace(id=gid, owner_id=guild.owner_id)
+    env.client.fetch_guild = fetch_guild
+    env.stub.guilds.append({"id": "456", "owner": False, "permissions": str(1 << 5)})
+
+    response = await env.http.get("/dashboard/api/guilds")
+    assert response.status == 200
+    data = await response.json()
+    assert [guild["id"] for guild in data["guilds"]] == ["123"]
+    assert data["partial"] is True
+
+
+@pytest.mark.asyncio
 async def test_guild_discovery_is_cached_for_15_minutes(env):
     await login(env)
     first = await env.http.get("/dashboard/api/guilds")
