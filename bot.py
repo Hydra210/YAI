@@ -2111,6 +2111,11 @@ async def ask_yuki(scope, channel_key, msg_id, user_id, author_name, text, menti
     allow = None
     if sctx is not None:
         sctx.user_text = text
+        # Cat image requests are deterministic at the routing layer: skip memory, model reasoning,
+        # and tool orchestration, and give Discord a fresh URL so previews aren't reused.
+        if (IMAGE_SEND_INTENT.search(text) and image_search._CAT.search(text)
+                and not image_search._BLOCKED.search(text)):
+            return f"https://cataas.com/cat?yuki={time.time_ns()}", []
         try:
             allow = sctx.visible_channel_ids()
         except Exception:
