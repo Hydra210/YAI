@@ -1576,8 +1576,8 @@ FILE_OUTPUT_INTENT = re.compile(
 
 
 IMAGE_SEND_INTENT = re.compile(
-    r"\b(?:send|show|find|get|give|drop|post)\\b.{0,70}\\b(?:image|picture|pic|photo|wallpaper|cat|kitten)\\b"
-    r"|\\b(?:image|picture|pic|photo)\\b.{0,70}\\b(?:of|for)\\b",
+    r"\b(?:send|show|find|get|give|drop|post)\b.{0,70}\b(?:image|picture|pic|photo|wallpaper|cat|kitten)\b"
+    r"|\b(?:image|picture|pic|photo)\b.{0,70}\b(?:of|for)\b",
     re.I,
 )
 
