@@ -1,11 +1,17 @@
 
 from __future__ import annotations
 
-VERSION = "1.25.4"
-VERSION_DATE = "2026-12-12"
-VERSION_NOTE = "automatic critical-outage detection and maintenance mode"
+VERSION = "1.25.5"
+VERSION_DATE = "2027-01-01"
+VERSION_NOTE = "verified image links and random cat images"
 
 CHANGELOG = [
+    {"version": "1.25.5", "date": "2027-01-01", "title": "image links and CATAAS cats",
+     "changes": [
+         "when someone asks Yuki to send or show an image, he uses a dedicated image-search tool that returns a verified direct image URL instead of guessing or posting a webpage link.",
+         "image search uses safe-search settings where supported, rejects disallowed sexual or graphic-gore requests, and checks that the selected URL is reachable and serves an image.",
+         "all cat and kitten image requests use https://cataas.com/cat, which returns a random cat image."
+     ]},
     {"version": "1.25.4", "date": "2026-12-12", "title": "automatic outage detection",
      "changes": [
          "three consecutive full conversational reply failures automatically put Yuki into Do Not Disturb with a visible maintenance status.",
