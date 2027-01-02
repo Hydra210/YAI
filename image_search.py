@@ -128,17 +128,18 @@ async def search_images(ctx: skills.Ctx, query: str):
         candidates = await _provider_images(q)
     except Exception:
         candidates = []
-    if not candidates:
-        try:
-            candidates = await _commons(q)
-        except Exception:
-            candidates = []
+    try:
+        candidates.extend(await _commons(q))
+    except Exception:
+        pass
 
     checked = 0
     for title, url in candidates:
-        if checked >= 10:
+        if checked >= 15:
             break
         checked += 1
+        if _BLOCKED.search(title):
+            continue
         if await _verify_image(url):
             return (
                 "(verified direct image URL; safe-search enabled where the provider supports it)\n"
