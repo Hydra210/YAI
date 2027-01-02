@@ -2115,7 +2115,7 @@ async def ask_yuki(scope, channel_key, msg_id, user_id, author_name, text, menti
         # and tool orchestration, and give Discord a fresh URL so previews aren't reused.
         if (IMAGE_SEND_INTENT.search(text) and image_search._CAT.search(text)
                 and not image_search._BLOCKED.search(text)):
-            return f"https://cataas.com/cat?yuki={time.time_ns()}", []
+            return image_search.cat_image_url(text), []
         try:
             allow = sctx.visible_channel_ids()
         except Exception:
