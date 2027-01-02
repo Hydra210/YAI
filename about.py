@@ -1,11 +1,16 @@
 
 from __future__ import annotations
 
-VERSION = "1.25.5"
+VERSION = "1.25.6"
 VERSION_DATE = "2027-01-01"
-VERSION_NOTE = "verified image links and random cat images"
+VERSION_NOTE = "instant CATAAS cat replies and fresh image previews"
 
 CHANGELOG = [
+    {"version": "1.25.6", "date": "2027-01-01", "title": "faster cat image replies",
+     "changes": [
+         "cat and kitten image requests now bypass memory gathering, model reasoning, and tool orchestration, returning the CATAAS image URL directly.",
+         "each CATAAS URL includes a unique cache-busting value so Discord is less likely to reuse an earlier cat preview."
+     ]},
     {"version": "1.25.5", "date": "2027-01-01", "title": "image links and CATAAS cats",
      "changes": [
          "when someone asks Yuki to send or show an image, he uses a dedicated image-search tool that returns a verified direct image URL instead of guessing or posting a webpage link.",
