@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from urllib.parse import quote_plus
 
 import skills
@@ -117,7 +118,7 @@ async def search_images(ctx: skills.Ctx, query: str):
     if _BLOCKED.search(q):
         return "that image request isn't something i can help find"
     if _CAT.search(q):
-        return "verified random cat image: https://cataas.com/cat"
+        return f"verified random cat image: https://cataas.com/cat?yuki={time.time_ns()}"
 
     limited = skills._search_limited(ctx)
     if limited:
