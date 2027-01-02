@@ -1,11 +1,17 @@
 
 from __future__ import annotations
 
-VERSION = "1.25.6"
+VERSION = "1.25.7"
 VERSION_DATE = "2027-01-01"
-VERSION_NOTE = "instant CATAAS cat replies and fresh image previews"
+VERSION_NOTE = "instant CATAAS cat replies with animated GIFs"
 
 CHANGELOG = [
+    {"version": "1.25.7", "date": "2027-01-02", "title": "animated cat GIFs",
+     "changes": [
+         "ordinary cat requests now have a 45% chance of returning an animated CATAAS GIF.",
+         "explicit requests for a cat GIF always use CATAAS /cat/gif, while regular cat requests use /cat.",
+         "both image and GIF URLs receive a unique cache-busting value."
+     ]},
     {"version": "1.25.6", "date": "2027-01-01", "title": "faster cat image replies",
      "changes": [
          "cat and kitten image requests now bypass memory gathering, model reasoning, and tool orchestration, returning the CATAAS image URL directly.",
