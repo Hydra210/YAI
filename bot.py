@@ -37,6 +37,7 @@ import groq_compaction
 import groq_orchestrator
 import safety
 import skills
+import image_search  # registers the direct-image lookup skill
 import tool_runtime
 import diagnostics
 import discord_startup
@@ -1574,9 +1575,18 @@ FILE_OUTPUT_INTENT = re.compile(
 )
 
 
+IMAGE_SEND_INTENT = re.compile(
+    r"\\b(?:send|show|find|get|give|drop|post)\\b.{0,70}\\b(?:image|picture|pic|photo|wallpaper|cat|kitten)\\b"
+    r"|\\b(?:image|picture|pic|photo)\\b.{0,70}\\b(?:of|for)\\b",
+    re.I,
+)
+
+
 def forced_skill(text: str, sctx) -> str | None:
     if sctx is None:
         return None
+    if IMAGE_SEND_INTENT.search(text or ""):
+        return "search_images"
     if MEME_INTENT.search(text or ""):
         return "make_meme"
     if any(skills.is_audio_video(a) for a in sctx.attachments) and AUDIO_PROCESS_INTENT.search(text or ""):
