@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import random
 import re
 import time
 from urllib.parse import quote_plus
@@ -15,6 +16,13 @@ _BLOCKED = re.compile(
     re.I,
 )
 _CAT = re.compile(r"\b(cat|cats|kitten|kittens|kitty|kitties|feline)\b", re.I)
+_GIF = re.compile(r"\b(?:gif|animated)\b", re.I)
+
+
+def cat_image_url(text: str) -> str:
+    """Return a fresh CATAAS URL, honoring explicit GIF requests or a 45% default chance."""
+    path = "/cat/gif" if _GIF.search(text or "") or random.random() < 0.45 else "/cat"
+    return f"https://cataas.com{path}?yuki={time.time_ns()}"
 
 
 async def _verify_image(url: str) -> bool:
@@ -118,7 +126,7 @@ async def search_images(ctx: skills.Ctx, query: str):
     if _BLOCKED.search(q):
         return "that image request isn't something i can help find"
     if _CAT.search(q):
-        return f"verified random cat image: https://cataas.com/cat?yuki={time.time_ns()}"
+        return f"verified random cat image: {cat_image_url(q)}"
 
     limited = skills._search_limited(ctx)
     if limited:
